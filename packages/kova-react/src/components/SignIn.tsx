@@ -37,6 +37,7 @@ import {
 import { createPasswordResetUrl } from "../auth-state";
 import { mergeAppearance, useKovaAuth } from "../context";
 import { useRateLimit } from "../hooks/use-rate-limit";
+import { consentUrlReturningTo, readAuthSessionPayload } from "../session-token";
 import { useSignIn } from "../hooks/use-sign-in";
 import type {
   Appearance,
@@ -380,7 +381,12 @@ export function SignIn({
     retryAppearance,
     serverAppearance,
     authError,
+    consentUrl,
+    sessionResult,
   } = useKovaAuth();
+  // Signed in to Kova but not yet allowed to use the account here: offer the
+  // one-time consent on Kova, which comes back to afterSignInUrl.
+  const offerConsent = consentUrl !== null && !readAuthSessionPayload(sessionResult.data)?.user;
 
   const merged = mergeAppearance(providerAppearance, instanceAppearance);
   const title = serverAppearance?.displayName
@@ -455,6 +461,23 @@ export function SignIn({
       <CardBody elements={el}>
         <InAppBrowserNotice elements={el} />
         {authError && <Alert variant="error">{authErrorMessage(authError)}</Alert>}
+        {offerConsent && consentUrl && (
+          <>
+            <button
+              type="button"
+              data-ra-element="formSubmitButton"
+              style={el.formSubmitButton}
+              onClick={() => {
+                window.location.assign(
+                  consentUrlReturningTo(consentUrl, new URL(resolvedUrl, window.location.href).toString()),
+                );
+              }}
+            >
+              Continue with your Kova account
+            </button>
+            <Divider elements={el} />
+          </>
+        )}
         {/* OAuth social providers */}
         {oauthProviders.length > 0 && (
           <>

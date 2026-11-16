@@ -129,12 +129,23 @@ import { Navigate } from "react-router-dom";
 
 | Hook | Description |
 |------|-------------|
-| `useAuth()` | `isLoaded`, `isSignedIn`, `userId`, `signOut` |
-| `useUser()` | `user`, `isSignedIn`, `updateUser` |
+| `useAuth()` | `isLoaded`, `isSignedIn`, `userId`, `signOut`, `consentRequired`, `requestConsent` |
+| `useUser()` | `user`, `isSignedIn`, `updateUser` (needs a Kova session; an app session gets 403) |
 | `useSession()` | Full session + user object |
 | `useOrganization()` | Active org, membership, role |
 | `useSignIn()` | Imperative `signIn.email / magicLink / social / passkey / totp` |
 | `useSignUp()` | Imperative `signUp.email`, `verificationPending` |
+
+### Consent and sign-out
+
+A visitor already signed in to Kova is not signed in to your app until they
+allow it once. Until then `useAuth().consentRequired` is true and `<SignIn />`
+offers **Continue with your Kova account**; `requestConsent(returnTo?)` sends
+the browser to Kova's consent page and back. Signing in through your app's own
+form counts as consent. Apps the platform runs itself (first-party) skip it.
+
+`signOut()` ends your app's sessions in this browser. The user stays signed in
+to Kova and to other apps.
 
 ```tsx
 import { useUser } from "@115jon/kova-react";

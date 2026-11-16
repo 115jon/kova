@@ -16,7 +16,7 @@
 import { useCallback } from "react";
 import { createKovaAuthClient } from "../client";
 import { useKovaAuth } from "../context";
-import { readAuthSessionPayload } from "../session-token";
+import { consentUrlReturningTo, readAuthSessionPayload } from "../session-token";
 
 export interface UseAuthReturn {
   /** `false` until the initial session check completes (prevents flash of wrong UI). */
@@ -33,6 +33,17 @@ export interface UseAuthReturn {
   getToken: () => Promise<string | null>;
   /** Imperatively sign out. */
   signOut: (callbackURL?: string) => Promise<void>;
+  /**
+   * True when the browser is signed in to Kova but the user has not yet
+   * allowed this app to use their account. `requestConsent()` asks them.
+   */
+  consentRequired: boolean;
+  /**
+   * Sends the browser to Kova's consent page, which comes back to `returnTo`
+   * (default: the current page) once the user decides. A no-op when no
+   * consent is needed.
+   */
+  requestConsent: (returnTo?: string) => void;
 }
 
 export function useAuth(): UseAuthReturn {
@@ -45,6 +56,7 @@ export function useAuth(): UseAuthReturn {
     clearSessionToken,
     hasBearerSession,
     sessionToken,
+    consentUrl,
   } = useKovaAuth();
   // Shared session subscription — avoids a duplicate get-session request.
   const result = sessionResult;
@@ -60,10 +72,10 @@ export function useAuth(): UseAuthReturn {
     async (callbackURL?: string) => {
       const dest = callbackURL ?? afterSignOutUrl;
       if (hasBearerSession) {
-        // Cross-origin Bearer flow: revoke this app-scoped session token, sign
-        // out the auth-domain cookie session, and only then clear the token
-        // locally. Clearing it first re-runs the provider's mint effect while
-        // the cookie session is still alive, which issues a fresh app token.
+        // Cross-origin Bearer flow: revoke this app-scoped session token, end
+        // this app's sessions for the browser (Kova's keyed sign-out, which
+        // leaves the Kova session and other apps alone and stops the cookie
+        // minting a new token), and only then clear the token locally.
         if (sessionToken && publishableKey) {
           try {
             await fetch(
@@ -115,6 +127,14 @@ export function useAuth(): UseAuthReturn {
     ],
   );
 
+  const requestConsent = useCallback(
+    (returnTo?: string) => {
+      if (!consentUrl || typeof window === "undefined") return;
+      window.location.assign(consentUrlReturningTo(consentUrl, returnTo ?? window.location.href));
+    },
+    [consentUrl],
+  );
+
   const activeOrgId =
     (rawSession as { activeOrganizationId?: string | null } | null)
       ?.activeOrganizationId ?? null;
@@ -128,5 +148,7 @@ export function useAuth(): UseAuthReturn {
     orgRole: null,
     getToken: async () => sessionToken ?? rawSessionToken ?? null,
     signOut,
+    consentRequired: !user && consentUrl !== null,
+    requestConsent,
   };
 }
