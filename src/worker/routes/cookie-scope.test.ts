@@ -4,12 +4,15 @@
  * freely; an app's origin uses it only with its key and only to reach its own
  * session; nothing else does, and no listing hands out session tokens.
  */
+import { hashPassword } from "better-auth/crypto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { scopeSessionCookies } from "../lib/cookie-scope";
 import { firstPartyOrigins } from "../middleware/cors";
 import { createHarness, type Harness, TEST_AUTH_URL } from "../test-support/auth-harness";
 
 const WEB = "https://meet.example";
 const OTHER = "https://other-app.example";
+const PASSWORD = "Correct-Horse-9-Battery";
 
 describe("session cookie scope", () => {
   let h: Harness;
@@ -159,6 +162,79 @@ describe("session cookie scope", () => {
     });
   });
 
+  describe("platform tokens and app origins", () => {
+    it("answers an app's keyed sign-in with its own app session token", async () => {
+      const now = new Date().toISOString();
+      h.sqlite.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, ?, ?)")
+        .run(`acc_${user.id}`, user.id, user.id, await hashPassword(PASSWORD), now, now);
+      const response = await h.fetch("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: WEB, "x-publishable-key": app.publishableKey },
+        body: JSON.stringify({ email: "ada@example.com", password: PASSWORD }),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("set-auth-token")).toBeNull();
+      const { token } = (await response.json()) as { token: string };
+      const row = h.sqlite.prepare("SELECT app_id, parent_session_id FROM session WHERE token = ?").get(token) as { app_id: string; parent_session_id: string };
+      expect(row.app_id).toBe(app.id);
+      const parent = h.sqlite.prepare("SELECT app_id FROM session WHERE id = ?").get(row.parent_session_id) as { app_id: string | null };
+      expect(parent.app_id).toBeNull();
+    });
+
+    it("ignores a platform session bearer from an app origin", async () => {
+      const response = await h.fetch("/api/auth/update-user", {
+        method: "POST",
+        headers: { authorization: `Bearer ${browser.token}`, origin: WEB, "x-publishable-key": app.publishableKey, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Mallory" }),
+      });
+      expect(response.status).toBe(401);
+    });
+
+    it("still takes the app's own bearer from its origin", async () => {
+      const appSession = await h.createSession(user.id, { appId: app.id });
+      const response = await h.fetch("/api/auth/get-session", {
+        headers: { authorization: `Bearer ${appSession.token}`, origin: WEB, "x-publishable-key": app.publishableKey },
+      });
+      expect(((await response.json()) as { session: { id: string } }).session.id).toBe(appSession.id);
+    });
+
+    it("drops the cookie for Origin: null", async () => {
+      const response = await getSession({ origin: "null" });
+      expect(await response.json()).toBeNull();
+    });
+
+    it("drops the cookie for an app's own routes elsewhere in Kova", async () => {
+      const response = await h.fetch("/api/user/fields", { headers: { cookie: browser.cookie, origin: WEB } });
+      expect(response.status).toBe(401);
+    });
+
+    it("keeps the browser signed in when another app's key asks to sign it out", async () => {
+      await h.fetch("/api/auth/sign-out", {
+        method: "POST",
+        headers: { cookie: browser.cookie, origin: WEB, "x-publishable-key": other.publishableKey, "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(sessionCount()).toBe(1);
+    });
+  });
+
+  describe("scopeSessionCookies", () => {
+    const scoped = (url: string, origin: string) =>
+      scopeSessionCookies(new Request(url, { headers: { origin, cookie: `${browser.cookie}; better-auth.two_factor=x` } }), h.env);
+
+    it("keeps the cookie for identity provider callbacks", async () => {
+      const request = await scoped(`${TEST_AUTH_URL}/api/auth/callback/apple`, "https://appleid.apple.com");
+      expect(request.headers.get("cookie")).toContain(browser.cookie);
+    });
+
+    it("keeps a hosted host's cookie for its own page only", async () => {
+      const own = await scoped("https://meet.auth.115jon.site/api/auth/get-session", "https://meet.auth.115jon.site");
+      const cross = await scoped("https://meet.auth.115jon.site/api/auth/get-session", WEB);
+      expect(own.headers.get("cookie")).toContain(browser.cookie);
+      expect(cross.headers.get("cookie")).toBe("better-auth.two_factor=x");
+    });
+  });
+
   describe("list-sessions", () => {
     it("lists Kova's own page's sessions without their tokens", async () => {
       await h.createSession(user.id);
@@ -171,6 +247,29 @@ describe("session cookie scope", () => {
         expect(session).not.toHaveProperty("token");
         expect(typeof session["id"]).toBe("string");
       }
+    });
+
+    it("lists a hosted page's sessions without their tokens", async () => {
+      h.createApp({ allowedOrigins: [WEB], authSlug: "meet" });
+      const response = await h.fetch(new Request("https://meet.auth.115jon.site/api/auth/list-sessions", {
+        headers: { cookie: browser.cookie, origin: "https://meet.auth.115jon.site" },
+      }));
+      expect(response.status).toBe(200);
+      const sessions = (await response.json()) as Array<Record<string, unknown>>;
+      expect(sessions.length).toBeGreaterThanOrEqual(1);
+      for (const session of sessions) expect(session).not.toHaveProperty("token");
+    });
+
+    it("lists a user's sessions to an admin without their tokens", async () => {
+      const response = await h.fetch("/api/auth/admin/list-user-sessions", {
+        method: "POST",
+        headers: { cookie: browser.cookie, origin: TEST_AUTH_URL, "content-type": "application/json" },
+        body: JSON.stringify({ userId: user.id }),
+      });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { sessions: Array<Record<string, unknown>> };
+      expect(body.sessions.length).toBeGreaterThanOrEqual(1);
+      for (const session of body.sessions) expect(session).not.toHaveProperty("token");
     });
   });
 });

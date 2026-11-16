@@ -158,25 +158,27 @@ export function firstPartyOrigins(env?: FirstPartyHosts): Set<string> {
 const PUB_APP_PATH = /^\/api\/pub\/apps\/([^/]+)\//;
 
 /**
- * The publishable key a request names, from X-Publishable-Key or, for the
- * app-scoped /api/pub/apps/:pk/* routes, from the path.
+ * The publishable key a request names: the path's on the app-scoped
+ * /api/pub/apps/:pk/* routes, X-Publishable-Key elsewhere.
  */
 export function requestPublishableKey(request: Request): string | null {
-  const header = request.headers.get("X-Publishable-Key")?.trim();
-  if (header) return header;
-  let path: string;
+  let path = "";
   try {
     path = new URL(request.url).pathname;
   } catch {
     return null;
   }
+  // On /api/pub/apps/:pk/* the path names the app the route serves, whatever
+  // the header says.
   const match = PUB_APP_PATH.exec(path);
-  if (!match) return null;
-  try {
-    return decodeURIComponent(match[1]!);
-  } catch {
-    return null;
+  if (match) {
+    try {
+      return decodeURIComponent(match[1]!);
+    } catch {
+      return null;
+    }
   }
+  return request.headers.get("X-Publishable-Key")?.trim() || null;
 }
 
 /** True when the request's publishable key names a live app that lists `origin`. */

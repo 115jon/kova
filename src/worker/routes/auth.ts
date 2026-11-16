@@ -26,6 +26,7 @@ import { requestWithoutCookiesForBearer, withoutCookiesForBearer } from "../lib/
 import { isDeviceAuthPath } from "../lib/device-host-guard";
 import { isPlatformOnlyAuthPath, rejectAppScopedSession } from "../lib/platform-session";
 import { firstPartyOrigins, withHeaders } from "../middleware/cors";
+import { isSessionListingPath, withAppScopedTokens, withoutListedTokens } from "../lib/token-scope";
 import { withWallpaper } from "./user-wallpaper";
 
 const authRouter = new Hono<{ Bindings: Env }>();
@@ -386,30 +387,16 @@ authRouter.all("/*", async (c) => {
   // the CORS access-control and security (X-Frame-Options, etc.) headers are
   // added on top. Without this, cross-origin clients receive a CORS failure
   // on every 429, preventing the JS from reading Retry-After.
-  const response = await auth.handler(authRequest);
-  if (req.path.endsWith("/list-sessions")) {
-    return withHeaders(await withoutSessionTokens(response), request, db, env.KV, env);
+  let response = await auth.handler(authRequest);
+  if (isSessionListingPath(req.path)) response = await withoutListedTokens(response);
+  // Another origin reading this (an SDK app signing in with its key) gets its
+  // app's own session token, never the platform one (lib/token-scope).
+  const origin = req.header("Origin");
+  if (origin && origin !== new URL(req.url).origin && !firstPartyOrigins(env).has(origin)) {
+    const scopedApp = app && !isApplicationSuspended(app) && isOriginAllowed(app, origin) ? app : null;
+    response = await withAppScopedTokens(response, { db, kv: env.KV, app: scopedApp, request });
   }
   return withHeaders(response, request, db, env.KV, env);
 });
-
-/**
- * Better Auth's list-sessions returns every session's raw token, and each one
- * signs in as the user. Nothing Kova serves needs them (sessions are revoked by
- * id through /api/admin/sessions and /api/pub/apps/:pk/sessions), so drop them.
- */
-async function withoutSessionTokens(response: Response): Promise<Response> {
-  if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return response;
-  const body: unknown = await response.clone().json().catch(() => undefined);
-  if (!Array.isArray(body)) return response;
-  const sessions = body.map((entry: unknown) => {
-    if (typeof entry !== "object" || entry === null) return entry;
-    const { token: _token, ...rest } = entry as Record<string, unknown>;
-    return rest;
-  });
-  const headers = new Headers(response.headers);
-  headers.delete("content-length");
-  return new Response(JSON.stringify(sessions), { status: response.status, statusText: response.statusText, headers });
-}
 
 export { authRouter };

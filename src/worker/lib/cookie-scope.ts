@@ -21,12 +21,15 @@
  * requests with no Origin (navigations, server-to-server calls) are left alone.
  * A hosted sign-in host (slug.auth..., or an app's custom domain) has its own
  * cookie, which only that host's own pages may use.
- * A bearer token still works: only the session cookies are dropped, so
- * mid-sign-in cookies (two_factor, passkey challenge) keep working.
+ * An app's own bearer token still works: only the session cookies are
+ * dropped, so mid-sign-in cookies (two_factor, passkey challenge) keep
+ * working. A platform session bearer is dropped too: an app origin never
+ * holds one (lib/token-scope.ts).
  */
 import { getApplicationByPublishableKey, isOriginAllowed } from "../applications";
 import { firstPartyOrigins, type FirstPartyHosts } from "../middleware/cors";
 import { withoutSessionCookies } from "./bearer-headers";
+import { requestSessionTokens } from "./platform-session";
 
 const CALLBACK_PREFIXES = ["/api/auth/callback/", "/api/auth/oauth2/callback/"];
 /** Cookie use an app may make with its own key. */
@@ -60,17 +63,50 @@ async function cookieAllowed(request: Request, origin: string, db: D1Database, e
 }
 
 /**
- * The request with its session cookies removed when its Origin may not use
- * them, or the request itself.
+ * True when the request's bearer is a platform session (app_id NULL). Such a
+ * token signs in as the user everywhere; only Kova's own pages and clients
+ * that are not web pages (no Origin) may present one. Fails closed.
+ */
+async function bearsPlatformSession(headers: Headers, db: D1Database): Promise<boolean> {
+  const authorization = headers.get("Authorization");
+  if (!authorization) return false;
+  const tokens = requestSessionTokens(new Headers({ authorization }));
+  if (tokens.length === 0) return false;
+  try {
+    const row = await db
+      .prepare(
+        `SELECT 1 AS platform FROM session
+         WHERE token IN (${tokens.map(() => "?").join(", ")}) AND (app_id IS NULL OR app_id = '')
+         LIMIT 1`,
+      )
+      .bind(...tokens)
+      .first();
+    return !!row;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The request with the session credentials its Origin may not use removed:
+ * the session cookies (cookieAllowed), and a platform session bearer from any
+ * origin but Kova's own pages. Otherwise the request itself.
  */
 export async function scopeSessionCookies(
   request: Request,
   env: FirstPartyHosts & { DB: D1Database },
 ): Promise<Request> {
   const origin = request.headers.get("Origin");
-  if (!origin || !request.headers.get("Cookie")) return request;
-  if (await cookieAllowed(request, origin, env.DB, env)) return request;
-  const headers = withoutSessionCookies(request.headers);
+  if (!origin) return request;
+  let headers = request.headers;
+  if (headers.get("Cookie") && !(await cookieAllowed(request, origin, env.DB, env))) {
+    headers = withoutSessionCookies(headers);
+  }
+  const ownPage = origin === new URL(request.url).origin || firstPartyOrigins(env).has(origin);
+  if (!ownPage && (await bearsPlatformSession(headers, env.DB))) {
+    headers = new Headers(headers);
+    headers.delete("Authorization");
+  }
   if (headers === request.headers) return request;
   return new Request(request, { headers });
 }
