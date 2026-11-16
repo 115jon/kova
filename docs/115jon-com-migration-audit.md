@@ -104,7 +104,7 @@ House, Tether, Float, DevDoor, House of X, House Screens (dev) and Yap (dev) alr
 ## Status (2026-11-16): Kova cutover
 
 - `AUTH_URL` and `DASHBOARD_URL` (secrets) are `https://auth.115jon.com`. `AUTH_ALT_URLS` is unset, so the old auth host is in no trust list: not first-party, not a CORS origin, not a passkey origin, and the Worker answers it with the "Application not found" 404.
-- The old wildcard route for slug hosts is gone from `wrangler.toml`. The old root host stays attached as a Workers custom domain only because `wrangler deploy` replaces the custom-domain list, and detaching one deletes its DNS record. Detaching it, and the old DNS records and zone, are left to the owner.
+- The old wildcard route for slug hosts is gone from `wrangler.toml`. The old root host was detached as a Workers custom domain on 2026-11-16 (which removed its DNS record), and the old slug-host wildcard record and its advanced certificate were deleted. The old zone itself stays for the services still on it.
 - No old-host redirect: the 7 days of logs before the cutover show no client on the old host except scanners (a Worker caller polling `get-session` stopped on 2026-11-10). The `AUTH_REDIRECT_ALT_PAGES` switch is removed.
 - Forgejo already uses `https://auth.115jon.com` (its authorize redirect goes there).
 - Passkeys registered on the old host (rpID = that host) no longer work; users sign in another way and add a new passkey.
