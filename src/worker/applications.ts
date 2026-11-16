@@ -71,7 +71,7 @@ export interface Application {
   // ── Platform lifecycle
   suspended_at: number | null;
   // ── Auth subdomain (migration 0018)
-  /** Auto-generated immutable slug: {slug}.auth.115jon.site */
+  /** Auto-generated immutable slug: {slug}.auth.115jon.com */
   auth_slug: string | null;
   /** Optional custom domain alias (e.g. login.mycompany.com) */
   custom_domain: string | null;

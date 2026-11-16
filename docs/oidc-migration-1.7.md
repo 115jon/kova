@@ -8,7 +8,7 @@ OIDC issuer for 1:15 Forgejo (git.115jon.com) and LiteLLM SSO. Kova now runs
 
 | | Value |
 | --- | --- |
-| Issuer | `${AUTH_URL}/api/auth`, for example `https://auth.115jon.site/api/auth` |
+| Issuer | `${AUTH_URL}/api/auth`, for example `https://auth.115jon.com/api/auth` |
 | Discovery | `/.well-known/openid-configuration` and `/api/auth/.well-known/openid-configuration` |
 | Authorize / token / userinfo | `/api/auth/oauth2/authorize`, `/api/auth/oauth2/token`, `/api/auth/oauth2/userinfo` (LiteLLM hard-codes these) |
 | JWKS | `/api/auth/jwks`, with the same RS256 keys. Existing `jwks` rows are reused, and migration 0026 sets each row's `alg` from its public JWK. |
@@ -76,10 +76,10 @@ A client is registered only when both its id and its secret are set.
    renames the old `oauthAccessToken` and `oauthConsent` tables, so OIDC on the *old* worker is
    down until step 2. Do steps 1 and 2 back to back.
 2. **Deploy**: `pnpm deploy`.
-3. **Verify discovery**: `curl -s https://auth.115jon.site/.well-known/openid-configuration`
-   must show `issuer` = `https://auth.115jon.site/api/auth` and the
+3. **Verify discovery**: `curl -s https://auth.115jon.com/.well-known/openid-configuration`
+   must show `issuer` = `https://auth.115jon.com/api/auth` and the
    `/api/auth/oauth2/{authorize,token,userinfo}` endpoints. Also check that
-   `curl -s https://auth.115jon.site/api/auth/jwks` still lists the old `kid`.
+   `curl -s https://auth.115jon.com/api/auth/jwks` still lists the old `kid`.
 4. **Test a Forgejo login** (this also confirms S256-only PKCE is fine for it): sign out of git.115jon.com, then sign in with Kova. You should get
    the account picker, then your existing Forgejo account, not a new-account prompt. Then check
    `SELECT clientId FROM oauthClient` shows both clients.

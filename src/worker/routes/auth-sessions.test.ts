@@ -98,7 +98,7 @@ describe("/api/auth through the worker", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://auth.115jon.site",
+          origin: "https://auth.115jon.com",
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
         },
         body: JSON.stringify({ email, password }),
@@ -125,7 +125,7 @@ describe("/api/auth through the worker", () => {
 
       const response = await h.fetch("/api/auth/two-factor/verify-totp", {
         method: "POST",
-        headers: { "content-type": "application/json", origin: "https://auth.115jon.site", cookie: browser.cookie },
+        headers: { "content-type": "application/json", origin: "https://auth.115jon.com", cookie: browser.cookie },
         body: JSON.stringify({ code: "000000" }),
       });
 
@@ -170,7 +170,7 @@ describe("/api/auth through the worker", () => {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            origin: "https://auth.115jon.site",
+            origin: "https://auth.115jon.com",
             cookie: trust,
             "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
           },

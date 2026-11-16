@@ -2,7 +2,7 @@
 
 Avatars already ship. No new column, migration, or R2 binding was added.
 
-The profile photo lives on Better Auth's `user.image` column (`migrations/0000_init.sql`). Upload and delete go through the house CDN (`CDN_URL`, `https://cdn.115jon.site`). This worker does not bind `mira-user-assets` or any other avatar bucket.
+The profile photo lives on Better Auth's `user.image` column (`migrations/0000_init.sql`). Upload and delete go through the house CDN (`CDN_URL`, `https://cdn.115jon.com`). This worker does not bind `mira-user-assets` or any other avatar bucket.
 
 Session and the React SDK expose that column as `image` / `imageUrl`. There is no `avatarUrl` or `avatar_url` field.
 
@@ -31,7 +31,7 @@ Session and the React SDK expose that column as `image` / `imageUrl`. There is n
 
 ```json
 {
-  "imageUrl": "https://cdn.115jon.site/kova-auth/avatars/user_abc123/<uploadId>.webp"
+  "imageUrl": "https://cdn.115jon.com/kova-auth/avatars/user_abc123/<uploadId>.webp"
 }
 ```
 
@@ -53,7 +53,7 @@ Cookie sessions return Better Auth's user, which includes `image`. App bearer se
     "id": "user_abc123",
     "email": "user email",
     "name": "Test User",
-    "image": "https://cdn.115jon.site/kova-auth/avatars/user_abc123/<uploadId>.webp"
+    "image": "https://cdn.115jon.com/kova-auth/avatars/user_abc123/<uploadId>.webp"
   },
   "session": {}
 }
@@ -74,7 +74,7 @@ Sets `user.image` to `NULL`, deletes the CDN object when the stored URL starts w
 ```json
 {
   "ok": true,
-  "previous": "https://cdn.115jon.site/kova-auth/avatars/user_abc123/<uploadId>.webp"
+  "previous": "https://cdn.115jon.com/kova-auth/avatars/user_abc123/<uploadId>.webp"
 }
 ```
 
@@ -91,7 +91,7 @@ Upload `data`:
   "userId": "user_abc123",
   "actorName": "Test User",
   "actorEmail": "user email",
-  "imageUrl": "https://cdn.115jon.site/..."
+  "imageUrl": "https://cdn.115jon.com/..."
 }
 ```
 
@@ -111,4 +111,4 @@ Same CDN key shape, not the self-service API:
 
 - No `avatar_url` column and no new migration.
 - No server-side 512px resize.
-- No direct R2 binding. Objects are stored by the CDN worker behind `https://cdn.115jon.site`.
+- No direct R2 binding. Objects are stored by the CDN worker behind `https://cdn.115jon.com`.

@@ -16,8 +16,8 @@ describe("devEmailCaptureEnabled", () => {
 
   it("is never on for a deployed host, even with the flag set", () => {
     for (const AUTH_URL of [
-      "https://auth.115jon.site",
-      "https://app.auth.115jon.site",
+      "https://auth.115jon.com",
+      "https://app.auth.115jon.com",
       "https://lvh.me.evil.test",
       "https://evillvh.me",
       "https://localhost.evil.test",

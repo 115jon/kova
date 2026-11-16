@@ -27,22 +27,10 @@ binding = "ASSETS"
 run_worker_first = true
 
 # ── Routes ────────────────────────────────────────────────────────────────────
-[[routes]]
-pattern = "auth.115jon.site"
-zone_name = "115jon.site"
-custom_domain = true
-
-# Wildcard subdomain route — handles {slug}.auth.115jon.site for all registered apps.
-[[routes]]
-pattern = "*.auth.115jon.site/*"
-zone_name = "115jon.site"
-
-# 115jon.com move: the same worker also answers on auth.115jon.com and
-# {slug}.auth.115jon.com. AUTH_URL (secret) stays the canonical host; requests
-# on a host in AUTH_ALT_URLS see AUTH_URL as that host (src/worker/lib/auth-hosts.ts).
-# *.auth.115jon.com needs its own proxied DNS record and an advanced cert: once
-# auth.115jon.com exists, the zone's *.115jon.com tunnel wildcard stops
-# answering below it, and the universal cert covers one label only.
+# AUTH_URL (secret) is https://auth.115jon.com, the only Kova host. Slug hosts
+# ({slug}.auth.115jon.com) need their own proxied DNS record and an advanced
+# cert: the zone's *.115jon.com tunnel wildcard stops answering below
+# auth.115jon.com, and the universal cert covers one label only.
 [[routes]]
 pattern = "auth.115jon.com"
 zone_name = "115jon.com"
@@ -52,12 +40,20 @@ custom_domain = true
 pattern = "*.auth.115jon.com/*"
 zone_name = "115jon.com"
 
+# Retired host, kept attached only because `wrangler deploy` replaces the
+# Worker's custom domains with this list, and detaching one deletes its DNS
+# record. It is not a Kova host: requests there match no app and get a 404.
+# The owner removes it (and its DNS record) in the dashboard, then this entry.
+[[routes]]
+pattern = "auth.115jon.site"
+zone_name = "115jon.site"
+custom_domain = true
+
 [vars]
 CDN_URL = "https://cdn.115jon.com"
-# Extra root auth hosts served alongside AUTH_URL, comma-separated. Social
-# sign-in on an extra host needs its /api/auth/callback/<provider> URLs
-# registered with each provider. Local dev clears it in .dev.vars.
-AUTH_ALT_URLS = "https://auth.115jon.com"
+# AUTH_ALT_URLS (extra root auth hosts during a domain move, comma-separated)
+# is unset: AUTH_URL is the only Kova host. Social sign-in on an extra host
+# needs its /api/auth/callback/<provider> URLs registered with each provider.
 # Passkeys on auth.115jon.com register for 115jon.com, so *.115jon.com apps can use them.
 PASSKEY_RP_ID = "115jon.com"
 

@@ -10,7 +10,7 @@ import worker from "../index";
 import { memoryKV, migratedD1 } from "./d1";
 
 export const TEST_SECRET = "test-secret-test-secret-test-secret-12345";
-export const TEST_AUTH_URL = "https://auth.115jon.site";
+export const TEST_AUTH_URL = "https://auth.115jon.com";
 export const SESSION_COOKIE = "__Secure-better-auth.session_token";
 
 export type Harness = ReturnType<typeof createHarness>;

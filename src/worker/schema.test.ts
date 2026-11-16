@@ -13,8 +13,8 @@ describe("D1 schema vs Better Auth", () => {
   it("has nothing left for Better Auth to create, add, or complain about", async () => {
     const { db } = migratedD1();
     const env = {
-      AUTH_URL: "https://auth.115jon.site",
-      DASHBOARD_URL: "https://auth.115jon.site",
+      AUTH_URL: "https://auth.115jon.com",
+      DASHBOARD_URL: "https://auth.115jon.com",
       BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-12345",
       GOOGLE_CLIENT_ID: "g",
       GOOGLE_CLIENT_SECRET: "g",

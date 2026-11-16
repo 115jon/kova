@@ -5,7 +5,7 @@
  *
  * Google (and all OAuth providers) require explicit registration of every
  * callback URL in their developer console. This doesn't scale to per-app
- * subdomains — you'd need to add {slug}.auth.115jon.site/api/auth/callback/google
+ * subdomains — you'd need to add {slug}.auth.115jon.com/api/auth/callback/google
  * for every application ever created.
  *
  * ## How it works (mirrors Clerk's Central OAuth Proxy pattern)
@@ -16,7 +16,7 @@
  *
  *   2. The main domain's Better Auth instance handles the OAuth callback.
  *      Only ONE callback URL needs to be in Google Console (ever):
- *        Production:  https://auth.115jon.site/api/auth/callback/google
+ *        Production:  https://auth.115jon.com/api/auth/callback/google
  *        Dev:         https://auth.lvh.me/api/auth/callback/google
  *
  *   3. Better Auth redirects to /api/hosted/oauth-complete?ctx=<b64> after
@@ -268,10 +268,10 @@ export async function handleOAuthBounce(
   // ── SDK embedded flow (mode=sdk) ────────────────────────────────────────────
   //
   // When an embedded SDK consumer (e.g. a cross-origin SPA at workers.dev)
-  // initiates OAuth, it sets callbackURL = auth.115jon.site/api/hosted/oauth-complete?mode=sdk&pk=...&redirect_uri=...
+  // initiates OAuth, it sets callbackURL = auth.115jon.com/api/hosted/oauth-complete?mode=sdk&pk=...&redirect_uri=...
   //
-  // After Google → Better Auth callback creates a session on auth.115jon.site, the
-  // browser navigates here.  Because we are ON auth.115jon.site, the session
+  // After Google → Better Auth callback creates a session on auth.115jon.com, the
+  // browser navigates here.  Because we are ON auth.115jon.com, the session
   // cookie IS available — no cross-domain cookie restriction.
   //
   // We create a 60s single-use transfer code and redirect to the consumer app
@@ -329,7 +329,7 @@ export async function handleOAuthBounce(
   });
 
   // Build subdomain URL — derive from AUTH_URL
-  // auth.115jon.site  →  {slug}.auth.115jon.site
+  // auth.115jon.com  →  {slug}.auth.115jon.com
   const authUrl = new URL(c.env.AUTH_URL);
   const subdomainOrigin = `${authUrl.protocol}//${ctx.slug}.${authUrl.hostname}`;
 
@@ -462,7 +462,7 @@ async function handleSdkBounce(
   // ── Restore previous platform session (Bug 2 mitigation) ─────────────────
   //
   // The OAuth callback made the SDK-user's session the "active" cookie on
-  // auth.115jon.site. This would switch the admin dashboard to the SDK user.
+  // auth.115jon.com. This would switch the admin dashboard to the SDK user.
   //
   // Fix: call Better Auth's listDeviceSessions → setActive via auth.handler()
   // so we receive the full Response including Set-Cookie headers, then forward

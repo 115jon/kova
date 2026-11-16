@@ -74,7 +74,7 @@ const memoryOriginCache = new Map<string, { allowed: boolean; expiresAt: number 
 // This set is for FIRST-PARTY services only: the auth server's own dashboard,
 // internal tooling, and hardcoded dev servers.
 //
-// External SDK consumers (e.g. cdn.115jon.site, meet.115jon.site) must be
+// External SDK consumers (e.g. cdn.115jon.com, yap.115jon.com) must be
 // registered as Applications in the Admin Dashboard.  Do not add arbitrary
 // third-party origins here.
 export const STATIC_ORIGINS = new Set<string>([

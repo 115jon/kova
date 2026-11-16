@@ -21,7 +21,7 @@ import { OrgPage } from "./pages/OrgPage";
 //   VITE_PUBLISHABLE_KEY  — the per-app publishable key from the Admin Dashboard
 //
 // Dev:  set in examples/sdk-demo/.env          (VITE_AUTH_URL=https://auth.lvh.me)
-// Prod: set in examples/sdk-demo/.env.production (VITE_AUTH_URL=https://auth.115jon.site)
+// Prod: set in examples/sdk-demo/.env.production (VITE_AUTH_URL=https://auth.115jon.com)
 //
 // NEVER fall back to window.location.origin — the SDK demo has no auth API routes.
 const AUTH_URL = import.meta.env.VITE_AUTH_URL as string;

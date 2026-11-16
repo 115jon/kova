@@ -96,7 +96,7 @@ function installFetch() {
     if (url.endsWith("/upload")) {
       const key = (init?.body as FormData).get("key");
       uploads.push(String(key));
-      return Response.json({ url: `https://cdn.115jon.site/kova-auth/${key}` });
+      return Response.json({ url: `https://cdn.115jon.com/kova-auth/${key}` });
     }
     if (url.includes("/scan/")) return Response.json({ safe });
     if (init?.method === "DELETE") {
@@ -110,7 +110,7 @@ function installFetch() {
 function envFor(memory: ReturnType<typeof memoryDb>) {
   return {
     DB: memory.db,
-    CDN_URL: "https://cdn.115jon.site",
+    CDN_URL: "https://cdn.115jon.com",
     CDN_API_KEY: "test-key",
   } as unknown as Env;
 }
@@ -179,7 +179,7 @@ describe("user wallpaper", () => {
     };
     expect(createdBody.effect).toBe("dither");
     expect(createdBody.wallpaperUrl).toMatch(
-      /^https:\/\/cdn\.115jon\.site\/kova-auth\/wallpapers\/user_abc\/[a-f0-9]+\.png$/,
+      /^https:\/\/cdn\.115jon\.com\/kova-auth\/wallpapers\/user_abc\/[a-f0-9]+\.png$/,
     );
     expect(createdBody.updatedAt).toBeGreaterThan(1_000_000_000_000);
     expect(uploads).toHaveLength(1);

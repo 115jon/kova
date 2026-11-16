@@ -51,33 +51,33 @@ describe("OIDC continue URLs", () => {
   it("drops the selected flag when bouncing to the picker", () => {
     expect(
       buildOidcContinueLocation(
-        "https://auth.115jon.site",
+        "https://auth.115jon.com",
         "?client_id=forgejo-client&state=abc&account_selected=1",
       ),
     ).toBe(
-      "https://auth.115jon.site/oauth/continue?client_id=forgejo-client&state=abc",
+      "https://auth.115jon.com/oauth/continue?client_id=forgejo-client&state=abc",
     );
   });
 
   it("marks authorize as account-selected after a pick", () => {
     expect(
       buildAuthorizeUrlAfterAccountSelected(
-        "https://auth.115jon.site",
+        "https://auth.115jon.com",
         "?client_id=forgejo-client&state=abc",
       ),
     ).toBe(
-      "https://auth.115jon.site/api/auth/oauth2/authorize?client_id=forgejo-client&state=abc&account_selected=1",
+      "https://auth.115jon.com/api/auth/oauth2/authorize?client_id=forgejo-client&state=abc&account_selected=1",
     );
   });
 
   it("drops the login page's signature params so authorize starts fresh", () => {
     expect(
       buildAuthorizeUrlAfterAccountSelected(
-        "https://auth.115jon.site",
+        "https://auth.115jon.com",
         "?client_id=forgejo-client&state=abc&exp=1&ba_iat=2&ba_param=client_id&ba_param=state&sig=xyz",
       ),
     ).toBe(
-      "https://auth.115jon.site/api/auth/oauth2/authorize?client_id=forgejo-client&state=abc&account_selected=1",
+      "https://auth.115jon.com/api/auth/oauth2/authorize?client_id=forgejo-client&state=abc&account_selected=1",
     );
   });
 });

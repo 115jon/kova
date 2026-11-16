@@ -1,7 +1,7 @@
 /**
  * hosted-auth.ts — Hono router for per-app isolated auth subdomains.
  *
- * Handles all requests arriving on {slug}.auth.115jon.site (and custom domains).
+ * Handles all requests arriving on {slug}.auth.115jon.com (and custom domains).
  * The HostedAppContext is pre-populated by the subdomain dispatch middleware in index.ts
  * and passed through by forwarding the raw request — the `hostedApp` value is accessed
  * from the Hono context variable at the handler level.

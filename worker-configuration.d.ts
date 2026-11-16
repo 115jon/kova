@@ -17,8 +17,6 @@ interface Env {
   DASHBOARD_URL: string;
   /** Other root auth origins served alongside AUTH_URL during a domain move, comma-separated. */
   AUTH_ALT_URLS?: string;
-  /** "true": 301 page requests on AUTH_ALT_URLS root hosts to AUTH_URL (API paths keep working). */
-  AUTH_REDIRECT_ALT_PAGES?: string;
   /** WebAuthn rpID for auth hosts at or under this domain, e.g. "115jon.com". */
   PASSKEY_RP_ID?: string;
   BETTER_AUTH_SECRET: string;
@@ -50,7 +48,7 @@ interface Env {
   // ── Email ────────────────────────────────────────────────────
   DASHBOARD_ADMIN_EMAIL: string;
   RESEND_API_KEY: string;
-  /** Optional `Name <address>` sender for auth emails. Default: kova-auth <noreply@115jon.site>. */
+  /** Optional `Name <address>` sender for auth emails. Default: Kova <noreply@115jon.com>. */
   EMAIL_FROM?: string;
   /** Local-only (.dev.vars): log emails instead of sending. Ignored unless AUTH_URL is loopback or lvh.me. */
   KOVA_DEV_EMAIL_CAPTURE?: string;

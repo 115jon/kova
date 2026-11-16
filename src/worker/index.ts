@@ -32,8 +32,9 @@ import { Hono } from "hono";
 import startHandler from "@tanstack/react-start/server-entry";
 import { AppCounter } from "./do/app-counter";
 import { purgeExpiredAuditLogs } from "./lib/audit-retention";
-import { envForHost, legacyPageRedirect } from "./lib/auth-hosts";
+import { envForHost } from "./lib/auth-hosts";
 import { withExecutionContext } from "./lib/background";
+import { SESSION_EXPIRES_IN_SECONDS } from "./lib/session-lifetime";
 import { scopeSessionCookies } from "./lib/cookie-scope";
 import { platformSessionOnly } from "./lib/platform-session";
 import { resolveAppByHost } from "./lib/subdomain";
@@ -86,7 +87,7 @@ export function isDashboardHost(host: string, baseHost: string) {
 app.use("*", corsMiddleware());
 
 // ── Subdomain dispatch ───────────────────────────────────────────────────────
-// Intercepts requests arriving on *.auth.115jon.site (or registered custom domains)
+// Intercepts requests arriving on {slug}.<auth host> (or registered custom domains)
 // BEFORE any other route handler. Resolves the slug → Application, then delegates
 // the entire request to hostedAuthRouter.
 //
@@ -94,7 +95,7 @@ app.use("*", corsMiddleware());
 // dashboard. CORS on the subdomain is handled inside hostedAuthRouter itself.
 //
 // Session isolation: hostedAuthRouter creates a new createAuth() instance with
-// baseURL = 'https://{slug}.auth.115jon.site'. Better Auth emits cookies without
+// baseURL = 'https://{slug}.<auth host>'. Better Auth emits cookies without
 // a Domain= attribute → browser scopes them to the exact subdomain hostname.
 app.use("*", async (c, next) => {
   // Guard: AUTH_URL must be set. If missing from the root .dev.vars, fall
@@ -107,7 +108,7 @@ app.use("*", async (c, next) => {
 
   let baseHost: string;
   try {
-    baseHost = new URL(c.env.AUTH_URL).hostname; // e.g. "auth.115jon.site" or "auth.lvh.me"
+    baseHost = new URL(c.env.AUTH_URL).hostname; // e.g. "auth.115jon.com" or "auth.lvh.me"
   } catch {
     console.error(`[kova-auth] AUTH_URL is not a valid URL: "${c.env.AUTH_URL}"`);
     return next();
@@ -244,10 +245,8 @@ export function createWorker(
 ) {
   return {
     fetch(request: Request, baseEnv: Env, ctx: ExecutionContext) {
-      // auth.115jon.com and auth.115jon.site can both be live during a domain
-      // move; each request sees AUTH_URL as the host it arrived on.
-      const redirect = legacyPageRedirect(baseEnv, request);
-      if (redirect) return redirect;
+      // During a domain move (AUTH_ALT_URLS) each request sees AUTH_URL as
+      // the Kova host it arrived on.
       const env = envForHost(baseEnv, new URL(request.url).hostname);
       if (shouldUseHono(request, env.AUTH_URL)) {
         // Only Kova's own pages, a hosted host's own page and app-scoped

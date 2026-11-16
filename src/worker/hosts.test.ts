@@ -8,17 +8,20 @@ import { DEFAULT_EMAIL_FROM, sendEmail } from "./email";
 import { STATIC_ORIGINS, staticOrigins } from "./middleware/cors";
 import { createHarness } from "./test-support/auth-harness";
 
+/** The retired host. It is in no trust list and serves nothing of Kova's. */
+const RETIRED = "https://auth.115jon.site";
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("first-party CORS origins", () => {
   it("come from AUTH_URL and DASHBOARD_URL, not a hardcoded host", () => {
-    expect(STATIC_ORIGINS.has("https://auth.115jon.site")).toBe(false);
+    expect(STATIC_ORIGINS.has(RETIRED)).toBe(false);
     const origins = staticOrigins({ AUTH_URL: "https://auth.115jon.com/", DASHBOARD_URL: "https://dash.115jon.com/x" });
     expect(origins.has("https://auth.115jon.com")).toBe(true);
     expect(origins.has("https://dash.115jon.com")).toBe(true);
-    expect(origins.has("https://auth.115jon.site")).toBe(false);
+    expect(origins.has(RETIRED)).toBe(false);
     expect(staticOrigins({ AUTH_URL: "not a url" })).toEqual(STATIC_ORIGINS);
   });
 
@@ -26,8 +29,18 @@ describe("first-party CORS origins", () => {
     const h = createHarness({ env: { AUTH_URL: "https://auth.115jon.com", DASHBOARD_URL: "https://auth.115jon.com" } });
     const moved = await h.fetch("https://auth.115jon.com/health", { headers: { origin: "https://auth.115jon.com" } });
     expect(moved.headers.get("access-control-allow-origin")).toBe("https://auth.115jon.com");
-    const old = await h.fetch("https://auth.115jon.com/health", { headers: { origin: "https://auth.115jon.site" } });
+    const old = await h.fetch("https://auth.115jon.com/health", { headers: { origin: RETIRED } });
     expect(old.headers.get("access-control-allow-origin")).toBe("null");
+  });
+
+  it("serve nothing of Kova's on the retired host", async () => {
+    const h = createHarness({ env: { AUTH_URL: "https://auth.115jon.com", DASHBOARD_URL: "https://auth.115jon.com" } });
+    const user = h.createUser();
+    const browser = await h.createSession(user.id);
+    const session = await h.fetch(`${RETIRED}/api/auth/get-session`, { headers: { cookie: browser.cookie } });
+    expect(session.status).toBe(404);
+    expect((await h.fetch(`${RETIRED}/.well-known/openid-configuration`)).status).toBe(404);
+    expect((await h.fetch(`${RETIRED}/sign-in`)).status).toBe(404);
   });
 });
 

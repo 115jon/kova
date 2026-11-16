@@ -1,6 +1,6 @@
 # Kova Wallpaper Sync API
 
-Per-user wallpaper. One row in `user_wallpapers`. The image bytes live on the house CDN (`CDN_URL`, `https://cdn.115jon.site`), same path as avatars. This worker does not bind `mira-user-assets` or any other R2 bucket, and it does not publish `assets.115jon.site`.
+Per-user wallpaper. One row in `user_wallpapers`. The image bytes live on the house CDN (`CDN_URL`, `https://cdn.115jon.com`), same path as avatars. This worker does not bind `mira-user-assets` or any other R2 bucket, and it does not publish `assets.115jon.com`.
 
 Effects are client-side rendering hints for Mira. Kova stores the string and does not transform the image.
 
@@ -43,7 +43,7 @@ Apply with `pnpm run migrate:dev` locally, or `pnpm run migrate:prod` when shipp
 
 - CDN app: `kova-auth`
 - Object key: `wallpapers/{userId}/{uploadId}.{ext}`
-- Public URL: whatever the CDN returns, shaped like `https://cdn.115jon.site/kova-auth/wallpapers/{userId}/{uploadId}.png`
+- Public URL: whatever the CDN returns, shaped like `https://cdn.115jon.com/kova-auth/wallpapers/{userId}/{uploadId}.png`
 - A previous CDN object for that user is deleted after the new row is saved.
 - CDN NSFW scan runs after upload. A policy hit deletes the new object, leaves the previous wallpaper in place, and returns `422`.
 
@@ -51,7 +51,7 @@ Apply with `pnpm run migrate:dev` locally, or `pnpm run migrate:prod` when shipp
 
 ```json
 {
-  "wallpaperUrl": "https://cdn.115jon.site/kova-auth/wallpapers/user_abc/0123456789abcdef.png",
+  "wallpaperUrl": "https://cdn.115jon.com/kova-auth/wallpapers/user_abc/0123456789abcdef.png",
   "effect": "dither",
   "updatedAt": 1750000000000
 }
@@ -75,7 +75,7 @@ Apply with `pnpm run migrate:dev` locally, or `pnpm run migrate:prod` when shipp
     "id": "user_abc",
     "email": "ada@example.com",
     "wallpaper": {
-      "url": "https://cdn.115jon.site/kova-auth/wallpapers/user_abc/0123456789abcdef.png",
+      "url": "https://cdn.115jon.com/kova-auth/wallpapers/user_abc/0123456789abcdef.png",
       "effect": "dither"
     }
   }
@@ -107,7 +107,7 @@ Upload `data`:
   "userId": "user_abc",
   "actorName": "Ada",
   "actorEmail": "ada@example.com",
-  "wallpaperUrl": "https://cdn.115jon.site/...",
+  "wallpaperUrl": "https://cdn.115jon.com/...",
   "effect": "dither",
   "timestamp": 1750000000000
 }
