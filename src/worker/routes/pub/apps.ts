@@ -20,8 +20,8 @@
  *     → Approval from the app's own page with an app-scoped bearer session.
  *
  *   GET|POST /api/pub/apps/:publishableKey/account/*
- *     → The signed-in user's own activity and sessions (routes/account.ts),
- *       with the app bearer token or cookie.
+ *     → The signed-in user's activity and sessions of this app only
+ *       (routes/account.ts), with this app's own session.
  *
  *   GET /api/pub/apps/:publishableKey/sessions
  *   POST /api/pub/apps/:publishableKey/sessions/revoke
@@ -49,7 +49,7 @@ import { consumeRateLimit, requestIp } from "../../lib/rate-limit";
 import { hostedProviders } from "../../lib/hosted-providers";
 import { jsonForHtmlScript } from "../../lib/html";
 import { createAccountRouter } from "../account";
-import { handleListAppSessions, handleRevokeAppSessions } from "./app-sessions";
+import { appSessionCaller, handleListAppSessions, handleRevokeAppSessions } from "./app-sessions";
 import { approveDeviceRequest, denyDeviceRequest, lookupDeviceRequest, releaseDeviceRequest } from "./device-approval";
 
 const pubAppsRouter = new Hono<{ Bindings: Env }>();
@@ -319,8 +319,9 @@ pubAppsRouter.post("/:pk/me", async (c) => {
 
 // ── /:pk/account/* — the user's own activity and sessions ────────────────────
 //
-// Same checks as /me: the app exists and is live, the Origin is the app's, and
-// the session (bearer app token or auth-domain cookie) may act for this app.
+// The app exists and is live, the Origin is the app's, and the session is this
+// app's own (the same rule as /:pk/sessions). A Kova cookie session or another
+// app's token is a 401: an app never sees the rest of the account.
 
 pubAppsRouter.route("/:pk/account", createAccountRouter<{ Bindings: Env }>(async (c) => {
   const app = await getApplicationByPublishableKey(c.env.DB, c.req.param("pk") ?? "").catch(() => null);
@@ -329,13 +330,9 @@ pubAppsRouter.route("/:pk/account", createAccountRouter<{ Bindings: Env }>(async
   const disallowed = rejectDisallowedOrigin(c.env, app, c.req.header("Origin"));
   if (disallowed) return disallowed;
 
-  const auth = createAuth(c.env, c.req.raw.cf as IncomingRequestCfProperties | undefined);
-  const sessionData = await auth.api.getSession({ headers: withoutCookiesForBearer(c.req.raw.headers) }).catch(() => null);
-  const sessionId = sessionData?.session?.id;
-  if (!sessionData?.user?.id || !sessionId || !(await sessionMayActForApp(c.env.DB, sessionId, app.id))) {
-    return Response.json({ error: "Not authenticated" }, { status: 401 });
-  }
-  return { userId: sessionData.user.id, sessionId };
+  const caller = await appSessionCaller(c, app);
+  if (caller instanceof Response) return caller;
+  return { userId: caller.userId, sessionId: caller.sessionId, scope: caller };
 }));
 
 // ── /:pk/sessions — the caller's sessions of this app (./app-sessions.ts) ───

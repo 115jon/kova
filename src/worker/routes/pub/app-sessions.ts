@@ -57,7 +57,7 @@ export interface AppSessionView {
   country: string | null;
 }
 
-interface AppCaller {
+export interface AppCaller {
   app: Application;
   userId: string;
   sessionId: string;
@@ -79,8 +79,7 @@ function noStore(response: Response): Response {
 
 /**
  * The caller, or the Response to send: the app is live, the Origin is the
- * app's, and the session presented is this app's own session. A platform
- * session and another app's session are both a 401.
+ * app's, and the session presented is this app's own session.
  */
 async function authenticate(c: AppContext): Promise<AppCaller | Response> {
   let app: Application | null;
@@ -93,7 +92,15 @@ async function authenticate(c: AppContext): Promise<AppCaller | Response> {
   if (app.suspended_at) return Response.json({ error: "Application suspended" }, { status: 403 });
   const disallowed = rejectDisallowedOrigin(c.env, app, c.req.header("Origin"));
   if (disallowed) return disallowed;
+  return appSessionCaller(c, app);
+}
 
+/**
+ * The caller of a live, origin-checked `app`, or the Response to send: the
+ * session presented must be this app's own session. A platform session and
+ * another app's session are both a 401. Shared with /:pk/account (../account.ts).
+ */
+export async function appSessionCaller(c: AppContext, app: Application): Promise<AppCaller | Response> {
   const unauthenticated = () => Response.json({ error: "Not authenticated" }, { status: 401 });
   const auth = createAuth(c.env, c.req.raw.cf as IncomingRequestCfProperties | undefined);
   const sessionData = await auth.api.getSession({ headers: withoutCookiesForBearer(c.req.raw.headers) }).catch(() => null);
@@ -189,6 +196,37 @@ export async function handleListAppSessions(c: AppContext): Promise<Response> {
   return noStore(Response.json({ sessions: await listAppSessions(c.env.DB, caller) }));
 }
 
+/**
+ * Ends the caller's sessions of the caller's app only: one by id, or all but
+ * the caller's own. Another app's or a platform session id matches nothing.
+ * Marks the ended sessions' browsers so their Kova cookie cannot mint a
+ * replacement, and for "all others" drops approved, unredeemed device codes.
+ */
+export async function revokeAppSessions(
+  env: Pick<Env, "DB" | "KV">,
+  caller: AppCaller,
+  target: { only: string } | { except: string },
+): Promise<{ revoked: number; ended: Array<{ id: string; parent_session_id: string | null }> }> {
+  const ended = await revokeTargets(env.DB, caller, target);
+  const revoked = ended.length
+    ? await revokeUserSessions(env, caller.userId, { appId: caller.app.id, ...target })
+    : 0;
+  // The caller's own browser keeps minting: only the others' parents are marked.
+  await markParentsRevoked(
+    env.KV,
+    ended.flatMap((row) => row.parent_session_id && row.parent_session_id !== caller.parentSessionId ? [row.parent_session_id] : []),
+    caller.app.id,
+  );
+  if ("except" in target) {
+    await env.DB
+      .prepare(`DELETE FROM "deviceCode" WHERE "userId" = ? AND "appId" = ? AND "status" = 'approved'`)
+      .bind(caller.userId, caller.app.id)
+      .run()
+      .catch(() => { /* best effort: such a code lives 10 minutes */ });
+  }
+  return { revoked, ended };
+}
+
 /** The rows a revoke will end: their ids and the browser sessions they belong to. */
 async function revokeTargets(
   db: D1Database,
@@ -236,23 +274,7 @@ export async function handleRevokeAppSessions(c: AppContext): Promise<Response> 
 
   // Someone else's, another app's and an unknown id all revoke nothing, alike.
   const target = allOthers ? { except: caller.sessionId } : { only: sessionId };
-  const ended = await revokeTargets(c.env.DB, caller, target);
-  const revoked = ended.length
-    ? await revokeUserSessions(c.env, caller.userId, { appId: caller.app.id, ...target })
-    : 0;
-  // The caller's own browser keeps minting: only the others' parents are marked.
-  await markParentsRevoked(
-    c.env.KV,
-    ended.flatMap((row) => row.parent_session_id && row.parent_session_id !== caller.parentSessionId ? [row.parent_session_id] : []),
-    caller.app.id,
-  );
-  if (allOthers) {
-    await c.env.DB
-      .prepare(`DELETE FROM "deviceCode" WHERE "userId" = ? AND "appId" = ? AND "status" = 'approved'`)
-      .bind(caller.userId, caller.app.id)
-      .run()
-      .catch(() => { /* best effort: such a code lives 10 minutes */ });
-  }
+  const { revoked, ended } = await revokeAppSessions(c.env, caller, target);
 
   if (revoked) {
     await logRevoke(c.env.DB, c.req.raw, caller, allOthers
