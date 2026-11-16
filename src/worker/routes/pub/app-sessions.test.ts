@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test-support/auth-harness";
+import { insertAppScopedSession } from "../../lib/app-session";
 import type { AppSessionView } from "./app-sessions";
 
 const WEB = "https://meet.example";
@@ -94,9 +95,84 @@ describe("app sessions API", () => {
     expect(sessionIds(user.id)).toHaveLength(3);
   });
 
-  it("answers 404 for an unknown app, like a Kova without these routes", async () => {
+  it("answers 400 for an unknown app: a 404 means a Kova without these routes", async () => {
     const own = await h.createSession(user.id, { appId: app.id });
-    expect((await call("", own.token, { pk: "pk_missing" })).status).toBe(404);
+    const response = await call("", own.token, { pk: "pk_missing" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "unknown_application" });
+  });
+
+  it("keeps a signed-out browser from minting a replacement until it signs in again", async () => {
+    const browser = await h.createSession(user.id);
+    const mint = () => h.fetch(`/api/pub/apps/${app.publishableKey}/session-token`, {
+      method: "POST",
+      headers: { cookie: browser.cookie, origin: WEB },
+    });
+    const first = (await (await mint()).json()) as { sessionToken: string };
+    const minted = h.sqlite.prepare("SELECT id FROM session WHERE token = ?").get(first.sessionToken) as { id: string };
+    const phone = await h.createSession(user.id, { appId: app.id });
+
+    expect(await (await revoke(phone.token, { sessionId: minted.id })).json()).toEqual({ revoked: 1 });
+
+    expect((await mint()).status).toBe(401);
+    // Another app in the same browser is untouched (sign-out is per app).
+    const elsewhere = await h.fetch(`/api/pub/apps/${otherApp.publishableKey}/session-token`, {
+      method: "POST",
+      headers: { cookie: browser.cookie, origin: "https://other.example" },
+    });
+    expect(elsewhere.status).toBe(200);
+
+    // Signing in to the app again from this browser (the SDK bounce) lifts it.
+    await insertAppScopedSession(h.db, {
+      sessionId: "sess_again", userId: user.id, token: "tok_again", appId: app.id,
+      parentSessionId: browser.id, ipAddress: null, userAgent: null, kv: h.kv,
+    });
+    expect((await mint()).status).toBe(200);
+  });
+
+  it("does not mark the caller's own browser when signing out all others", async () => {
+    const browser = await h.createSession(user.id);
+    const token = ((await (await h.fetch(`/api/pub/apps/${app.publishableKey}/session-token`, {
+      method: "POST",
+      headers: { cookie: browser.cookie, origin: WEB },
+    })).json()) as { sessionToken: string }).sessionToken;
+    // An older app session of the same browser, left from before.
+    h.sqlite.prepare("UPDATE session SET parent_session_id = ? WHERE id = ?")
+      .run(browser.id, (await h.createSession(user.id, { appId: app.id })).id);
+
+    expect(await (await revoke(token, { allOthers: true })).json()).toEqual({ revoked: 1 });
+    const again = await h.fetch(`/api/pub/apps/${app.publishableKey}/session-token`, {
+      method: "POST",
+      headers: { cookie: browser.cookie, origin: WEB },
+    });
+    expect(((await again.json()) as { sessionToken: string }).sessionToken).toBe(token);
+  });
+
+  it("rate-limits revokes per session, so another token cannot use up the owner's", async () => {
+    const owner = await h.createSession(user.id, { appId: app.id });
+    const thief = await h.createSession(user.id, { appId: app.id });
+
+    for (let i = 0; i < 10; i++) await revoke(thief.token, { sessionId: `sess_none_${i}` });
+    expect((await revoke(thief.token, { sessionId: "sess_none" })).status).toBe(429);
+    // Junk bodies never count.
+    expect((await revoke(owner.token, {})).status).toBe(400);
+    expect(await (await revoke(owner.token, { sessionId: thief.id })).json()).toEqual({ revoked: 1 });
+  });
+
+  it("drops approved device codes not yet redeemed when signing out all others", async () => {
+    const current = await h.createSession(user.id, { appId: app.id });
+    const insert = h.sqlite.prepare(
+      `INSERT INTO "deviceCode" (id, "deviceCode", "userCode", "userId", "expiresAt", status, "appId") VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const later = new Date(Date.now() + 600_000).toISOString();
+    insert.run("dc1", "code-approved", "AAAA", user.id, later, "approved", app.id);
+    insert.run("dc2", "code-pending", "BBBB", user.id, later, "pending", app.id);
+    insert.run("dc3", "code-other-app", "CCCC", user.id, later, "approved", otherApp.id);
+
+    await revoke(current.token, { allOthers: true });
+
+    expect((h.sqlite.prepare(`SELECT id FROM "deviceCode" ORDER BY id`).all() as { id: string }[]).map((r) => r.id))
+      .toEqual(["dc2", "dc3"]);
   });
 
   it("revokes one of the caller's other sessions of this app and its KV mirror", async () => {
@@ -148,7 +224,7 @@ describe("app sessions API", () => {
     expect(sessionIds(other.id)).toEqual([bystander.id]);
     const row = h.sqlite.prepare("SELECT appId, metadata FROM audit_log WHERE action = 'session.revokeAll'").get() as { appId: string; metadata: string };
     expect(row.appId).toBe(app.id);
-    expect(JSON.parse(row.metadata)).toMatchObject({ revoked: 2, keptSessionId: current.id });
+    expect(JSON.parse(row.metadata)).toMatchObject({ revoked: 2, keptSessionId: current.id, sessionIds: expect.any(Array) });
   });
 
   it("refuses the caller's own session and a malformed body", async () => {

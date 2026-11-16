@@ -387,6 +387,7 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
     userAgent: c.req.header("User-Agent") ?? null,
     cf: c.req.raw.cf as IncomingRequestCfProperties | undefined,
     via: "session_token",
+    kv: c.env.KV,
   });
   if (!appSession) return Response.json({ error: "Not authenticated" }, { status: 401 });
 

@@ -19,14 +19,21 @@
  * `lastActiveAt` is the session's last sliding refresh, so it is only good to
  * a day (SESSION_UPDATE_AGE_SECONDS), and null while the row was never
  * refreshed. Revoking deletes the row (and its KV mirror), so the device's
- * next request with that token fails; nothing is pushed to it.
+ * next request with that token fails; nothing is pushed to it. A browser's
+ * session also leaves a mark on its parent (markParentsRevoked), so that
+ * browser's Kova cookie cannot silently mint a replacement; signing in to
+ * the app again lifts it. "All others" also drops approved device codes not
+ * yet redeemed, which would otherwise mint a fresh session.
+ *
+ * A missing application is a 400, not a 404: callers read 404 as "this Kova
+ * has no such endpoint".
  */
 import type { Context } from "hono";
 import { getApplicationByPublishableKey, type Application } from "../../applications";
 import { logAudit } from "../../audit";
 import { createAuth } from "../../auth";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
-import { sessionExpiresAtMs, sessionExpiryMs } from "../../lib/app-session";
+import { markParentsRevoked, sessionExpiresAtMs, sessionExpiryMs } from "../../lib/app-session";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
 import { withoutCookiesForBearer } from "../../lib/bearer-headers";
 import { consumeRateLimit } from "../../lib/rate-limit";
@@ -54,6 +61,8 @@ interface AppCaller {
   app: Application;
   userId: string;
   sessionId: string;
+  /** The browser session the caller's own app session was minted for. */
+  parentSessionId: string | null;
 }
 
 const WRITE_LIMIT = { windowSeconds: 60, max: 10 };
@@ -74,8 +83,13 @@ function noStore(response: Response): Response {
  * session and another app's session are both a 401.
  */
 async function authenticate(c: AppContext): Promise<AppCaller | Response> {
-  const app = await getApplicationByPublishableKey(c.env.DB, c.req.param("pk") ?? "").catch(() => null);
-  if (!app) return Response.json({ error: "Application not found" }, { status: 404 });
+  let app: Application | null;
+  try {
+    app = await getApplicationByPublishableKey(c.env.DB, c.req.param("pk") ?? "");
+  } catch {
+    return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+  }
+  if (!app) return Response.json({ error: "unknown_application" }, { status: 400 });
   if (app.suspended_at) return Response.json({ error: "Application suspended" }, { status: 403 });
   const disallowed = rejectDisallowedOrigin(c.env, app, c.req.header("Origin"));
   if (disallowed) return disallowed;
@@ -89,13 +103,17 @@ async function authenticate(c: AppContext): Promise<AppCaller | Response> {
 
   // From D1, not the session object: a revoked session can outlive its row in
   // a cache, and the app scope is only on the row.
-  const row = await c.env.DB
-    .prepare("SELECT app_id FROM session WHERE id = ? AND userId = ? LIMIT 1")
-    .bind(sessionId, userId)
-    .first<{ app_id: string | null }>()
-    .catch(() => null);
+  let row: { app_id: string | null; parent_session_id: string | null } | null;
+  try {
+    row = await c.env.DB
+      .prepare("SELECT app_id, parent_session_id FROM session WHERE id = ? AND userId = ? LIMIT 1")
+      .bind(sessionId, userId)
+      .first<{ app_id: string | null; parent_session_id: string | null }>();
+  } catch {
+    return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+  }
   if (!row || row.app_id !== app.id) return unauthenticated();
-  return { app, userId, sessionId };
+  return { app, userId, sessionId, parentSessionId: row.parent_session_id };
 }
 
 /** The user's live sessions of this app, the caller's own first. */
@@ -171,18 +189,25 @@ export async function handleListAppSessions(c: AppContext): Promise<Response> {
   return noStore(Response.json({ sessions: await listAppSessions(c.env.DB, caller) }));
 }
 
+/** The rows a revoke will end: their ids and the browser sessions they belong to. */
+async function revokeTargets(
+  db: D1Database,
+  caller: AppCaller,
+  target: { only: string } | { except: string },
+): Promise<Array<{ id: string; parent_session_id: string | null }>> {
+  return db
+    .prepare(
+      `SELECT id, parent_session_id FROM session
+       WHERE userId = ? AND app_id = ? AND ${"only" in target ? "id = ?" : "id != ?"}`,
+    )
+    .bind(caller.userId, caller.app.id, "only" in target ? target.only : target.except)
+    .all<{ id: string; parent_session_id: string | null }>()
+    .then((result) => result.results ?? []);
+}
+
 export async function handleRevokeAppSessions(c: AppContext): Promise<Response> {
   const caller = await authenticate(c);
   if (caller instanceof Response) return noStore(caller);
-
-  // Fails open: refusing a user who is locking an attacker out is worse.
-  const limit = await consumeRateLimit(c.env.DB, `app-sessions-write:${caller.userId}`, WRITE_LIMIT).catch(() => null);
-  if (limit && !limit.allowed) {
-    return noStore(Response.json(
-      { error: "rate_limited" },
-      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
-    ));
-  }
 
   const body = (await c.req.json().catch(() => null)) as { sessionId?: unknown; allOthers?: unknown } | null;
   const sessionId = typeof body?.sessionId === "string" ? body.sessionId.trim() : "";
@@ -197,23 +222,42 @@ export async function handleRevokeAppSessions(c: AppContext): Promise<Response> 
     ));
   }
 
-  if (allOthers) {
-    const revoked = await revokeUserSessions(c.env, caller.userId, { appId: caller.app.id, except: caller.sessionId });
-    await logRevoke(c.env.DB, c.req.raw, caller, {
-      action: "session.revokeAll",
-      metadata: { revoked, keptSessionId: caller.sessionId },
-    });
-    return noStore(Response.json({ revoked }));
+  // Per session of this app: one leaked token of the user (or another app's)
+  // cannot use up the owner's revokes. Fails open: refusing a user who is
+  // locking an attacker out is worse.
+  const limit = await consumeRateLimit(c.env.DB, `app-sessions-write:${caller.app.id}:${caller.sessionId}`, WRITE_LIMIT)
+    .catch(() => null);
+  if (limit && !limit.allowed) {
+    return noStore(Response.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    ));
   }
 
   // Someone else's, another app's and an unknown id all revoke nothing, alike.
-  const revoked = await revokeUserSessions(c.env, caller.userId, { appId: caller.app.id, only: sessionId });
+  const target = allOthers ? { except: caller.sessionId } : { only: sessionId };
+  const ended = await revokeTargets(c.env.DB, caller, target);
+  const revoked = ended.length
+    ? await revokeUserSessions(c.env, caller.userId, { appId: caller.app.id, ...target })
+    : 0;
+  // The caller's own browser keeps minting: only the others' parents are marked.
+  await markParentsRevoked(
+    c.env.KV,
+    ended.flatMap((row) => row.parent_session_id && row.parent_session_id !== caller.parentSessionId ? [row.parent_session_id] : []),
+    caller.app.id,
+  );
+  if (allOthers) {
+    await c.env.DB
+      .prepare(`DELETE FROM "deviceCode" WHERE "userId" = ? AND "appId" = ? AND "status" = 'approved'`)
+      .bind(caller.userId, caller.app.id)
+      .run()
+      .catch(() => { /* best effort: such a code lives 10 minutes */ });
+  }
+
   if (revoked) {
-    await logRevoke(c.env.DB, c.req.raw, caller, {
-      action: "session.revoked",
-      targetId: sessionId,
-      metadata: { sessionId },
-    });
+    await logRevoke(c.env.DB, c.req.raw, caller, allOthers
+      ? { action: "session.revokeAll", metadata: { revoked, sessionIds: ended.map((row) => row.id), keptSessionId: caller.sessionId } }
+      : { action: "session.revoked", targetId: sessionId, metadata: { sessionId } });
   }
   return noStore(Response.json({ revoked }));
 }

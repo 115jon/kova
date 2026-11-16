@@ -225,6 +225,7 @@ authRouter.all("/*", async (c) => {
         userAgent: req.header("User-Agent") ?? null,
         cf: req.raw.cf as IncomingRequestCfProperties | undefined,
         via: "session_token",
+        kv: env.KV,
       });
       if (!appSession) {
         return withHeaders(Response.json(null), request, db, env.KV);
