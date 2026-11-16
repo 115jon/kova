@@ -178,6 +178,15 @@ describe("app-scoped sessions on Better Auth endpoints", () => {
     expect(authHandler).toHaveBeenCalledOnce();
   });
 
+  it("refuses an app-scoped cookie hidden behind a second copy of the session cookie", async () => {
+    authHandler.mockClear();
+    const response = await call("/api/auth/list-sessions", db, {
+      cookie: "__Secure-better-auth.session_token=app-token.sig; __Secure-better-auth.session_token=platform-token.sig",
+    });
+    expect(response.status).toBe(403);
+    expect(authHandler).not.toHaveBeenCalled();
+  });
+
   it("does not let an unrelated pk header change the outcome", async () => {
     authHandler.mockClear();
     const response = await call("/api/auth/admin/list-users", db, {

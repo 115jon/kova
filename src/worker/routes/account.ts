@@ -11,6 +11,13 @@
  *   POST /sessions/revoke-others    → { ok: true, revoked }
  *
  * Only the caller's rows, ever. Responses carry no IP addresses and no tokens.
+ *
+ * The SDK mount takes only a session of that app (session.app_id), and sees
+ * and ends only that app's sessions and activity: never another app's, never
+ * a Kova (platform) session. Another app's session id is a 404 like an unknown
+ * one, and the caller's own session is a 400 (sign out with /revoke-session).
+ * The whole account, every app included, is for a Kova session only, on the
+ * hosted page; an app session there is scoped the same way.
  */
 import { type Context, Hono } from "hono";
 import { logAudit } from "../audit";
@@ -19,11 +26,17 @@ import { describeClient, geoFromCf, requestMeta } from "../lib/audit-context";
 import { consumeRateLimit } from "../lib/rate-limit";
 import { revokeUserSessions } from "../lib/session-revoke";
 import { notTwoFactorPendingSql } from "../lib/sign-in-alert";
+import { type AppCaller, revokeAppSessions } from "./pub/app-sessions";
 
 export interface AccountCaller {
   userId: string;
   /** The session making the request. */
   sessionId: string;
+  /**
+   * The SDK mount: the caller's own session of this app, which limits every
+   * route to that app. null only for a Kova (platform) session.
+   */
+  scope: AppCaller | null;
 }
 
 export interface AccountClient {
@@ -107,7 +120,7 @@ function parseCursor(before: string | undefined): { createdAt: number; id: strin
 export async function listAccountActivity(
   db: D1Database,
   userId: string,
-  options: { before?: string; limit?: number } = {},
+  options: { before?: string; limit?: number; appId?: string } = {},
 ): Promise<{ events: AccountEvent[]; nextCursor: string | null }> {
   const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20) || 20, 1), 50);
   const cursor = parseCursor(options.before);
@@ -121,6 +134,7 @@ export async function listAccountActivity(
        LEFT JOIN application ON application.id = audit_log.appId
        WHERE audit_log.userId = ? AND audit_log.action IN (${actions})
          AND ${notTwoFactorPendingSql("audit_log.metadata")}
+         ${options.appId === undefined ? "" : "AND audit_log.appId = ?"}
          ${cursor ? "AND (audit_log.createdAt < ? OR (audit_log.createdAt = ? AND audit_log.id < ?))" : ""}
        ORDER BY audit_log.createdAt DESC, audit_log.id DESC
        LIMIT ?`,
@@ -128,6 +142,7 @@ export async function listAccountActivity(
     .bind(
       userId,
       ...ACCOUNT_ACTIVITY_ACTIONS,
+      ...(options.appId === undefined ? [] : [options.appId]),
       ...(cursor ? [cursor.createdAt, cursor.createdAt, cursor.id] : []),
       limit + 1,
     )
@@ -160,9 +175,10 @@ export async function listAccountSessions(
               COALESCE(a.display_name, a.name) AS appName
        FROM session s
        LEFT JOIN application a ON a.id = s.app_id
-       WHERE s.userId = ? AND ${sessionExpiresAtMs("s.expiresAt")} > ?`,
+       WHERE s.userId = ? AND ${sessionExpiresAtMs("s.expiresAt")} > ?
+         ${caller.scope ? "AND s.app_id = ?" : ""}`,
     )
-    .bind(caller.userId, now)
+    .bind(caller.userId, now, ...(caller.scope ? [caller.scope.app.id] : []))
     .all<{ id: string; createdAt: unknown; updatedAt: unknown; country: string | null; city: string | null; userAgent: string | null; appName: string | null }>()
     .then((result) => result.results ?? []);
 
@@ -203,6 +219,7 @@ async function logSessionAction(
       actorName: user?.name ?? null,
       actorEmail: user?.email ?? null,
       action: entry.action,
+      appId: caller.scope?.app.id ?? null,
       targetType: "session",
       targetId: entry.targetId ?? null,
       ipAddress,
@@ -216,9 +233,14 @@ async function logSessionAction(
   }
 }
 
-async function rateLimited(db: D1Database, userId: string): Promise<Response | null> {
+async function rateLimited(db: D1Database, caller: AccountCaller): Promise<Response | null> {
   // Fails open: refusing a user who is locking an attacker out is worse.
-  const limit = await consumeRateLimit(db, `account-write:${userId}`, WRITE_LIMIT).catch(() => null);
+  // An app session counts on its own, so one app's token cannot use up the
+  // user's revokes on Kova or in another app.
+  const key = caller.scope
+    ? `app-sessions-write:${caller.scope.app.id}:${caller.sessionId}`
+    : `account-write:${caller.userId}`;
+  const limit = await consumeRateLimit(db, key, WRITE_LIMIT).catch(() => null);
   if (!limit || limit.allowed) return null;
   return Response.json(
     { error: "rate_limited" },
@@ -247,6 +269,7 @@ export function createAccountRouter<E extends { Bindings: Env }>(
     return c.json(await listAccountActivity(c.env.DB, caller.userId, {
       before: c.req.query("before") || undefined,
       limit: limit ? Number(limit) : undefined,
+      appId: caller.scope?.app.id,
     }));
   });
 
@@ -259,20 +282,27 @@ export function createAccountRouter<E extends { Bindings: Env }>(
   router.post("/sessions/revoke", async (c) => {
     const caller = await authenticate(c);
     if (caller instanceof Response) return caller;
-    const limited = await rateLimited(c.env.DB, caller.userId);
+    const limited = await rateLimited(c.env.DB, caller);
     if (limited) return limited;
 
     const body = (await c.req.json().catch(() => null)) as { sessionId?: unknown } | null;
     const sessionId = typeof body?.sessionId === "string" ? body.sessionId : "";
     if (!sessionId) return c.json({ error: "sessionId is required" }, 400);
+    if (caller.scope && sessionId === caller.sessionId) {
+      return c.json({ error: "current_session", message: "Sign this session out with /revoke-session" }, 400);
+    }
 
     const row = await c.env.DB
-      .prepare("SELECT id, app_id FROM session WHERE id = ? AND userId = ? LIMIT 1")
-      .bind(sessionId, caller.userId)
+      .prepare(caller.scope
+        ? "SELECT id, app_id FROM session WHERE id = ? AND userId = ? AND app_id = ? LIMIT 1"
+        : "SELECT id, app_id FROM session WHERE id = ? AND userId = ? LIMIT 1")
+      .bind(sessionId, caller.userId, ...(caller.scope ? [caller.scope.app.id] : []))
       .first<{ id: string; app_id: string | null }>();
     if (!row) return c.json({ error: "not_found" }, 404);
 
-    const revoked = await revokeUserSessions(c.env, caller.userId, { only: row.id });
+    const revoked = caller.scope
+      ? (await revokeAppSessions(c.env, caller.scope, { only: row.id })).revoked
+      : await revokeUserSessions(c.env, caller.userId, { only: row.id });
     if (!revoked) return c.json({ error: "not_found" }, 404);
     await logSessionAction(c.env.DB, c.req.raw, caller, {
       action: "session.revoked",
@@ -285,10 +315,12 @@ export function createAccountRouter<E extends { Bindings: Env }>(
   router.post("/sessions/revoke-others", async (c) => {
     const caller = await authenticate(c);
     if (caller instanceof Response) return caller;
-    const limited = await rateLimited(c.env.DB, caller.userId);
+    const limited = await rateLimited(c.env.DB, caller);
     if (limited) return limited;
 
-    const revoked = await revokeUserSessions(c.env, caller.userId, { except: caller.sessionId });
+    const revoked = caller.scope
+      ? (await revokeAppSessions(c.env, caller.scope, { except: caller.sessionId })).revoked
+      : await revokeUserSessions(c.env, caller.userId, { except: caller.sessionId });
     await logSessionAction(c.env.DB, c.req.raw, caller, {
       action: "session.revokeAll",
       metadata: { by: "user", revoked, keptSessionId: caller.sessionId },

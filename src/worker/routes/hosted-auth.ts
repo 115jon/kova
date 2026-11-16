@@ -294,15 +294,38 @@ hostedAuthRouter.get(HOSTED_ACCOUNT_PATH, async (c) => {
 });
 
 // ── /api/account/* — account API for the page above (routes/account.ts) ───────
+//
+// Same-origin only: the page is this host's, and the cookie is SameSite=None,
+// so the app's own origin must not read it cross-site. What the caller sees is
+// decided by the session Better Auth resolved, never by the headers: a Kova
+// session (app_id NULL) gets the whole account; this app's session, such as
+// the cookie /oauth-complete mints, gets this app's sessions only, like the
+// SDK mount.
 
 hostedAuthRouter.route("/api/account", createAccountRouter<HEnv>(async (c) => {
   const app = getApp(c);
   if (app.suspended_at) return Response.json({ error: "Application suspended" }, { status: 403 });
-  const disallowed = rejectDisallowedOrigin(c.env, app, c.req.header("Origin"), `https://${getHost(c)}`);
-  if (disallowed) return disallowed;
+  const origin = c.req.header("Origin");
+  if (origin && origin !== `https://${getHost(c)}`) {
+    return Response.json({ error: "origin_not_allowed" }, { status: 403 });
+  }
   const session = await hostedSession(c, app);
   if (!session) return Response.json({ error: "Not authenticated" }, { status: 401 });
-  return { userId: session.user.id, sessionId: session.session.id };
+  let row: { app_id: string | null; parent_session_id: string | null } | null;
+  try {
+    row = await c.env.DB
+      .prepare("SELECT app_id, parent_session_id FROM session WHERE id = ? AND userId = ? LIMIT 1")
+      .bind(session.session.id, session.user.id)
+      .first<{ app_id: string | null; parent_session_id: string | null }>();
+  } catch {
+    return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+  }
+  if (!row || (row.app_id && row.app_id !== app.id)) return Response.json({ error: "Not authenticated" }, { status: 401 });
+  const caller = { userId: session.user.id, sessionId: session.session.id };
+  return {
+    ...caller,
+    scope: row.app_id ? { ...caller, app, parentSessionId: row.parent_session_id } : null,
+  };
 }));
 
 // ── ALL /api/auth/* — Better Auth proxy ────────────────────────────────────────
