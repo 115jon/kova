@@ -445,6 +445,8 @@ async function handleSdkBounce(
     userAgent: c.req.header("User-Agent") ?? null,
     cf: c.req.raw.cf as IncomingRequestCfProperties | undefined,
     audit: { via: "sdk_bounce" },
+    // Signing in again lifts a sign-out from another device (app-session.ts).
+    kv: c.env.KV,
   });
 
   // Create a 60-second single-use transfer code bound to this pk

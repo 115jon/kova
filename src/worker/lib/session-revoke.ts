@@ -13,11 +13,14 @@
 export async function revokeUserSessions(
   env: Pick<Env, "DB" | "KV">,
   userId: string,
-  filter: { only?: string; except?: string } = {},
+  filter: { only?: string; except?: string; appId?: string } = {},
 ): Promise<number> {
+  // `appId` keeps the revoke to one app's sessions (session.app_id).
   const rows = await env.DB
-    .prepare("SELECT id, token FROM session WHERE userId = ?")
-    .bind(userId)
+    .prepare(filter.appId === undefined
+      ? "SELECT id, token FROM session WHERE userId = ?"
+      : "SELECT id, token FROM session WHERE userId = ? AND app_id = ?")
+    .bind(...(filter.appId === undefined ? [userId] : [userId, filter.appId]))
     .all<{ id: string; token: string }>()
     .then((result) => result.results ?? []);
   const targets = rows.filter((row) =>

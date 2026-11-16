@@ -23,6 +23,11 @@
  *     → The signed-in user's own activity and sessions (routes/account.ts),
  *       with the app bearer token or cookie.
  *
+ *   GET /api/pub/apps/:publishableKey/sessions
+ *   POST /api/pub/apps/:publishableKey/sessions/revoke
+ *     → The caller's sessions of this app only, with this app's own session
+ *       (./app-sessions.ts).
+ *
  *   GET /api/pub/apps/:publishableKey/plan
  *     → Returns plan name + allowed features for operator-side feature gating.
  *     → Requires X-Secret-Key header matching the application's secret key.
@@ -36,7 +41,7 @@ import { logAudit } from "../../audit";
 import { createAuth } from "../../auth";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
-import { resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
+import { parentRevoked, resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
 import { withoutCookiesForBearer } from "../../lib/bearer-headers";
 import { deviceErrorCode } from "../../lib/device-authorization";
 import { DEVICE_CODE_INTERVAL_SECONDS, formatUserCode, hostedVerificationUri } from "../../lib/device-code";
@@ -44,6 +49,7 @@ import { consumeRateLimit, requestIp } from "../../lib/rate-limit";
 import { hostedProviders } from "../../lib/hosted-providers";
 import { jsonForHtmlScript } from "../../lib/html";
 import { createAccountRouter } from "../account";
+import { handleListAppSessions, handleRevokeAppSessions } from "./app-sessions";
 import { approveDeviceRequest, denyDeviceRequest, lookupDeviceRequest, releaseDeviceRequest } from "./device-approval";
 
 const pubAppsRouter = new Hono<{ Bindings: Env }>();
@@ -332,6 +338,11 @@ pubAppsRouter.route("/:pk/account", createAccountRouter<{ Bindings: Env }>(async
   return { userId: sessionData.user.id, sessionId };
 }));
 
+// ── /:pk/sessions — the caller's sessions of this app (./app-sessions.ts) ───
+
+pubAppsRouter.get("/:pk/sessions", handleListAppSessions);
+pubAppsRouter.post("/:pk/sessions/revoke", handleRevokeAppSessions);
+
 // ── POST /:pk/session-token — mint bearer bootstrap for an existing session ──
 //
 // Direct visits to an SDK-powered app may arrive with only the auth-domain
@@ -376,8 +387,19 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
     userAgent: c.req.header("User-Agent") ?? null,
     cf: c.req.raw.cf as IncomingRequestCfProperties | undefined,
     via: "session_token",
+    kv: c.env.KV,
   });
-  if (!appSession) return Response.json({ error: "Not authenticated" }, { status: 401 });
+  if (!appSession) {
+    // Signed out from another device: a terminal answer, so the app shows
+    // its sign-in instead of asking again. Signing in again lifts it.
+    if (await parentRevoked(c.env.KV, sessionData.session.id, app.id)) {
+      return Response.json(
+        { error: "app_session_revoked", message: "This browser was signed out of the app from another device." },
+        { status: 401 },
+      );
+    }
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
 
   return Response.json({ sessionToken: appSession.token });
 });
