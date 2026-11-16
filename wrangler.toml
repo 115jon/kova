@@ -40,15 +40,6 @@ custom_domain = true
 pattern = "*.auth.115jon.com/*"
 zone_name = "115jon.com"
 
-# Retired host, kept attached only because `wrangler deploy` replaces the
-# Worker's custom domains with this list, and detaching one deletes its DNS
-# record. It is not a Kova host: requests there match no app and get a 404.
-# The owner removes it (and its DNS record) in the dashboard, then this entry.
-[[routes]]
-pattern = "auth.115jon.site"
-zone_name = "115jon.site"
-custom_domain = true
-
 [vars]
 CDN_URL = "https://cdn.115jon.com"
 # AUTH_ALT_URLS (extra root auth hosts during a domain move, comma-separated)
