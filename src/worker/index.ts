@@ -34,6 +34,7 @@ import { AppCounter } from "./do/app-counter";
 import { purgeExpiredAuditLogs } from "./lib/audit-retention";
 import { envForHost, legacyPageRedirect } from "./lib/auth-hosts";
 import { withExecutionContext } from "./lib/background";
+import { scopeSessionCookies } from "./lib/cookie-scope";
 import { platformSessionOnly } from "./lib/platform-session";
 import { resolveAppByHost } from "./lib/subdomain";
 import { corsMiddleware } from "./middleware/cors";
@@ -249,8 +250,10 @@ export function createWorker(
       if (redirect) return redirect;
       const env = envForHost(baseEnv, new URL(request.url).hostname);
       if (shouldUseHono(request, env.AUTH_URL)) {
+        // Only Kova's own pages, a hosted host's own page and app-scoped
+        // routes may use the session cookie (lib/cookie-scope).
         // Lets Better Auth hooks hand work to ctx.waitUntil (lib/background).
-        return withExecutionContext(ctx, () => apiFetch(request, env, ctx));
+        return scopeSessionCookies(request, env).then((next) => withExecutionContext(ctx, () => apiFetch(next, env, ctx)));
       }
 
       if (isDashboardAsset(request)) {

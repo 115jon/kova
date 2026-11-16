@@ -293,13 +293,14 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
         // is the same configuration used by Clerk, Auth0, Kinde, and every
         // other multi-tenant auth service that issues cookies.
         //
-        // Security posture: the cookie is still HttpOnly (no JS access),
-        // Secure (HTTPS only), and the CORS layer already enforces per-app
-        // origin allowlists via the X-Publishable-Key mechanism, so the
-        // only new attack surface is CSRF from an unregistered origin — which
-        // is already prevented because (a) state-mutating endpoints require
-        // JSON bodies (not HTML-form-submittable) and (b) the CORS preflight
-        // blocks unregistered origins before any request body is consumed.
+        // Security posture: the cookie is still HttpOnly (no JS access) and
+        // Secure (HTTPS only). Because browsers now attach it to every
+        // cross-site fetch, the worker entry drops it for any Origin other
+        // than Kova's own pages, except where its use is scoped to one app
+        // (lib/cookie-scope.ts), and the CORS layer only lets an app's origin
+        // read a credentialed response when it sends that app's key
+        // (middleware/cors.ts). An app turns the cookie into its own
+        // app-scoped session; it never sees the platform session.
         advanced: {
           // SameSite=None; Secure — the W3C-specified cookie attribute that
           // allows browsers to send cookies on cross-origin credentialed fetch()

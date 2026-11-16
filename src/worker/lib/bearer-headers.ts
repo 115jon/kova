@@ -25,8 +25,14 @@ function isSessionCookie(name: string): boolean {
 }
 
 export function withoutCookiesForBearer(headers: Headers): Headers {
+  if (!bearerToken(headers)) return headers;
+  return withoutSessionCookies(headers);
+}
+
+/** `headers` without the session cookies, or `headers` itself when it has none. */
+export function withoutSessionCookies(headers: Headers): Headers {
   const cookie = headers.get("cookie");
-  if (!bearerToken(headers) || !cookie) return headers;
+  if (!cookie) return headers;
   const kept = cookie
     .split(";")
     .map((part) => part.trim())

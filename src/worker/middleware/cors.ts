@@ -32,6 +32,11 @@
  *
  * - A denied origin always receives `Access-Control-Allow-Origin: null` and
  *   `Access-Control-Allow-Credentials: false`.
+ * - An allowed origin that is not first-party (firstPartyOrigins) gets
+ *   `Access-Control-Allow-Credentials: true` only on a preflight or when the
+ *   request carries a publishable key for an app that lists it. Without its
+ *   key, an app's origin cannot read a credentialed response, so it never
+ *   sees the auth-domain cookie session.
  * - The Vary: Origin header is always set so Cloudflare's edge cache stores
  *   separate copies per origin.
  * - KV caches only the allowed/denied decision — the raw allowed_origins
@@ -108,15 +113,82 @@ function originOf(value: string | undefined): string | null {
 /**
  * STATIC_ORIGINS plus the auth server's and dashboard's own origins, taken
  * from AUTH_URL, DASHBOARD_URL and AUTH_ALT_URLS rather than a hardcoded host.
+ *
+ * These are trusted origins (CORS reads, Better Auth's callback and origin
+ * checks). Only firstPartyOrigins() may also use the auth-domain cookie.
  */
 export function staticOrigins(env?: FirstPartyHosts): Set<string> {
   const origins = new Set(STATIC_ORIGINS);
+  for (const origin of firstPartyOrigins(env)) origins.add(origin);
+  return origins;
+}
+
+/** Local dev servers, first-party only while Kova itself runs locally. */
+const DEV_FIRST_PARTY_ORIGINS = [
+  "http://localhost:5174",
+  "https://auth.lvh.me",
+  "https://auth.localhost",
+];
+const DEV_AUTH_HOSTS = new Set(["auth.lvh.me", "auth.localhost", "localhost", "127.0.0.1"]);
+
+/**
+ * The origins that may use the auth-domain session cookie with no publishable
+ * key: the auth server's own hosts and the dashboard. Every other origin,
+ * registered apps and the rest of STATIC_ORIGINS included, gets no
+ * credentialed CORS without its key and never reaches the cookie session
+ * (lib/cookie-scope.ts).
+ */
+export function firstPartyOrigins(env?: FirstPartyHosts): Set<string> {
+  const origins = new Set<string>();
   for (const origin of [originOf(env?.AUTH_URL), originOf(env?.DASHBOARD_URL)]) {
     if (origin) origins.add(origin);
   }
   // Every other Kova auth host (a domain move runs both for a while).
   if (env) for (const origin of alternateAuthOrigins(env)) origins.add(origin);
+  let authHost = "";
+  try {
+    authHost = env?.AUTH_URL ? new URL(env.AUTH_URL).hostname : "";
+  } catch {
+    // Not a URL: no dev origins either.
+  }
+  if (DEV_AUTH_HOSTS.has(authHost)) for (const origin of DEV_FIRST_PARTY_ORIGINS) origins.add(origin);
   return origins;
+}
+
+const PUB_APP_PATH = /^\/api\/pub\/apps\/([^/]+)\//;
+
+/**
+ * The publishable key a request names, from X-Publishable-Key or, for the
+ * app-scoped /api/pub/apps/:pk/* routes, from the path.
+ */
+export function requestPublishableKey(request: Request): string | null {
+  const header = request.headers.get("X-Publishable-Key")?.trim();
+  if (header) return header;
+  let path: string;
+  try {
+    path = new URL(request.url).pathname;
+  } catch {
+    return null;
+  }
+  const match = PUB_APP_PATH.exec(path);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]!);
+  } catch {
+    return null;
+  }
+}
+
+/** True when the request's publishable key names a live app that lists `origin`. */
+export async function publishableKeyVouchesFor(
+  request: Request,
+  origin: string,
+  db: D1Database
+): Promise<boolean> {
+  const pk = requestPublishableKey(request);
+  if (!pk || !origin) return false;
+  const app = await getApplicationByPublishableKey(db, pk).catch(() => null);
+  return !!app && isOriginAllowed(app, origin);
 }
 
 // ── Security headers (non-CORS) ───────────────────────────────────────────────
@@ -280,6 +352,42 @@ export async function resolveOrigin(
   return allowed ? origin : "";
 }
 
+// ── Credentials ───────────────────────────────────────────────────────────────
+
+/**
+ * Whether a browser may read this response to a credentialed request.
+ *
+ * - Nothing may on a hosted sign-in host or custom domain: its page is
+ *   same-origin and its cookie is that page's alone.
+ * - First-party origins (the auth server and dashboard) always may.
+ * - A preflight may: it carries no publishable key and no cookie, and the
+ *   actual request is decided below.
+ * - Any other allowed origin may only when the request's publishable key
+ *   (header or /api/pub/apps/:pk path) belongs to an app that lists it. Those
+ *   requests only ever see that app's own sessions (routes/auth.ts get-session,
+ *   routes/pub/*), and lib/cookie-scope.ts keeps the cookie away from the rest.
+ */
+async function allowsCredentials(
+  request: Request,
+  origin: string,
+  db: D1Database,
+  env?: FirstPartyHosts
+): Promise<boolean> {
+  const firstParty = firstPartyOrigins(env);
+  // A hosted sign-in host (or an app's custom domain) serves its own page,
+  // same-origin; nothing reads its cookie session cross-site.
+  let servedOrigin = "";
+  try {
+    servedOrigin = new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+  if (!firstParty.has(servedOrigin)) return false;
+  if (firstParty.has(origin)) return true;
+  if (request.method === "OPTIONS") return true;
+  return publishableKeyVouchesFor(request, origin, db);
+}
+
 // ── Header builders ───────────────────────────────────────────────────────────
 
 /**
@@ -294,12 +402,13 @@ export async function buildCorsHeaders(
   env?: FirstPartyHosts
 ): Promise<Record<string, string>> {
   const origin = await resolveOrigin(request, db, kv, env);
+  const credentials = !!origin && (await allowsCredentials(request, origin, db, env));
   return {
     "Access-Control-Allow-Origin": origin || "null",
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "Access-Control-Allow-Headers":
       "Content-Type, Authorization, X-Publishable-Key, X-Kova-Auth-SDK",
-    "Access-Control-Allow-Credentials": origin ? "true" : "false",
+    "Access-Control-Allow-Credentials": credentials ? "true" : "false",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
