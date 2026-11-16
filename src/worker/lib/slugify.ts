@@ -2,7 +2,7 @@
  * slugify.ts — URL-safe slug generation for auth subdomains.
  *
  * Auth slugs are used as the hostname component of per-app auth subdomains:
- *   {slug}.auth.115jon.site
+ *   {slug}.auth.115jon.com
  *
  * Rules (RFC 1035 DNS label compliance):
  *   - Lowercase alphanumeric + hyphens only: /^[a-z0-9-]+$/

@@ -23,7 +23,7 @@ import {
 import { browserStorage, consumePendingState } from "./auth-state";
 import { createKovaAuthClient, type KovaAuthClient } from "./client";
 import { resolveAuthUrl } from "./key";
-import { readAuthSessionPayload, shouldMintAppSessionToken } from "./session-token";
+import { readAuthSessionPayload, readConsentUrl, shouldMintAppSessionToken } from "./session-token";
 import { injectAppearanceVars } from "./styles/inject";
 import type {
   Appearance,
@@ -129,10 +129,10 @@ export interface KovaAuthContextValue {
   /**
    * Clears the in-memory Bearer session token (cross-origin SDK sign-out).
    *
-   * Calling this signs the user out **of this SDK-powered app only** without
-   * invalidating the Better Auth session on the auth server. The platform
-   * admin dashboard (auth.115jon.com) remains signed in. Use `client.signOut()`
-   * when you also want to destroy the server-side session for everyone.
+   * Calling this forgets the token in this browser without ending it on the
+   * auth server. `useAuth().signOut()` ends it: from an app's own origin,
+   * Kova's sign-out ends this app's sessions in this browser only, and the
+   * user stays signed in to Kova and to other apps.
    */
   clearSessionToken: () => void;
   /**
@@ -140,6 +140,12 @@ export interface KovaAuthContextValue {
    * Components can use this to adjust sign-out behaviour.
    */
   hasBearerSession: boolean;
+  /**
+   * Kova's consent page for this app, when the browser is signed in to Kova
+   * but the user has not yet allowed this app to use their account. Null
+   * otherwise. `useAuth().requestConsent()` goes there and back.
+   */
+  consentUrl: string | null;
 }
 
 const KovaAuthContext = createContext<KovaAuthContextValue | null>(null);
@@ -256,6 +262,10 @@ export function KovaAuthProvider({
   // ── Single session subscription — shared across all hooks ────────────────
   const sessionResult = client.useSession();
 
+  // Signed in to Kova, but this app needs the user's consent first
+  // (the session-token mint answers 403 consent_required).
+  const [consentUrl, setConsentUrl] = useState<string | null>(null);
+
   useEffect(() => {
     if (
       !shouldMintAppSessionToken({
@@ -280,11 +290,18 @@ export function KovaAuthProvider({
       },
     )
       .then((r) =>
-        r.ok ? (r.json() as Promise<{ sessionToken?: string }>) : null,
+        r.ok || r.status === 403
+          ? (r.json() as Promise<{ sessionToken?: string; error?: string; consentUrl?: string }>)
+          : null,
       )
       .then((data) => {
-        if (!cancelled && data?.sessionToken)
+        if (cancelled) return;
+        if (data?.sessionToken) {
+          setConsentUrl(null);
           setPersistentSessionToken(data.sessionToken);
+        } else {
+          setConsentUrl(readConsentUrl(data));
+        }
       })
       .catch(() => {
         /* best-effort: normal sign-in still redirects if needed */
@@ -373,11 +390,15 @@ export function KovaAuthProvider({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const failure = params.get("kova_auth_error") ?? (params.get("error") === "oauth" ? "OAUTH" : null);
+    // Kova's consent page sends a declined user back with ?kova_consent=denied.
+    const failure = params.get("kova_auth_error")
+      ?? (params.get("error") === "oauth" ? "OAUTH" : null)
+      ?? (params.get("kova_consent") === "denied" ? "CONSENT_DENIED" : null);
     if (!failure) return;
     setAuthError(failure);
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete("kova_auth_error");
+    cleanUrl.searchParams.delete("kova_consent");
     if (params.get("error") === "oauth") cleanUrl.searchParams.delete("error");
     cleanUrl.searchParams.delete("state");
     window.history.replaceState({}, "", cleanUrl.toString());
@@ -514,6 +535,7 @@ export function KovaAuthProvider({
         null,
       clearSessionToken,
       hasBearerSession: sessionToken !== null,
+      consentUrl,
     }),
     [
       client,
@@ -534,6 +556,7 @@ export function KovaAuthProvider({
       sessionResult,
       clearSessionToken,
       sessionToken,
+      consentUrl,
     ],
   );
 

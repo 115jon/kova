@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { appAssetKey, sniffFaviconType, sniffImageType } from "./cdn";
 
 describe("appAssetKey", () => {
-  const cdn = "https://cdn.115jon.site";
+  const cdn = "https://cdn.115jon.com";
   const own = `${cdn}/kova-auth/apps/app_1/`;
 
   it("returns the key of an asset in the app's own folder", () => {

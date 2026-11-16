@@ -13,11 +13,12 @@
 //   /api/pub/apps/*             → Public app metadata (appearance, plan)
 //   /api/webhooks/*             → Webhook endpoints
 //   /api/security/not-me        → "This wasn't me" from a sign-in alert email
+//   /api/consent/*              → The hosted consent page's API (app use of the Kova account)
 //   /api/device-challenges/*    → Bootstrap machine approval challenges
 //   /api/avatar/*               → Legacy avatar redirect
 //   /health                     → Health check
 //   /.well-known/*              → OIDC discovery alias → /api/auth/.well-known/*
-//   {slug}.auth.115jon.site/*   → Hosted auth subdomain (per-app isolated sign-in)
+//   {slug}.<auth host>/*        → Hosted auth subdomain (per-app isolated sign-in)
 //   AUTH_ALT_URLS hosts         → same routes, with AUTH_URL set to that host (lib/auth-hosts)
 //   Dashboard documents/assets   → TanStack Start server entry
 //
@@ -32,8 +33,9 @@ import { Hono } from "hono";
 import startHandler from "@tanstack/react-start/server-entry";
 import { AppCounter } from "./do/app-counter";
 import { purgeExpiredAuditLogs } from "./lib/audit-retention";
-import { envForHost, legacyPageRedirect } from "./lib/auth-hosts";
+import { envForHost } from "./lib/auth-hosts";
 import { withExecutionContext } from "./lib/background";
+import { SESSION_EXPIRES_IN_SECONDS } from "./lib/session-lifetime";
 import { scopeSessionCookies } from "./lib/cookie-scope";
 import { platformSessionOnly } from "./lib/platform-session";
 import { resolveAppByHost } from "./lib/subdomain";
@@ -43,6 +45,7 @@ import { adminRouter } from "./routes/admin";
 import { appsRouter } from "./routes/apps";
 import { appUsersRouter } from "./routes/apps/users";
 import { authRouter } from "./routes/auth";
+import { consentRouter } from "./routes/consent";
 import { hostedAuthRouter } from "./routes/hosted-auth";
 import { handleOAuthBounce, handleOAuthStart } from "./routes/oauth-bounce";
 import { orgRouter } from "./routes/org";
@@ -86,7 +89,7 @@ export function isDashboardHost(host: string, baseHost: string) {
 app.use("*", corsMiddleware());
 
 // ── Subdomain dispatch ───────────────────────────────────────────────────────
-// Intercepts requests arriving on *.auth.115jon.site (or registered custom domains)
+// Intercepts requests arriving on {slug}.<auth host> (or registered custom domains)
 // BEFORE any other route handler. Resolves the slug → Application, then delegates
 // the entire request to hostedAuthRouter.
 //
@@ -94,7 +97,7 @@ app.use("*", corsMiddleware());
 // dashboard. CORS on the subdomain is handled inside hostedAuthRouter itself.
 //
 // Session isolation: hostedAuthRouter creates a new createAuth() instance with
-// baseURL = 'https://{slug}.auth.115jon.site'. Better Auth emits cookies without
+// baseURL = 'https://{slug}.<auth host>'. Better Auth emits cookies without
 // a Domain= attribute → browser scopes them to the exact subdomain hostname.
 app.use("*", async (c, next) => {
   // Guard: AUTH_URL must be set. If missing from the root .dev.vars, fall
@@ -107,7 +110,7 @@ app.use("*", async (c, next) => {
 
   let baseHost: string;
   try {
-    baseHost = new URL(c.env.AUTH_URL).hostname; // e.g. "auth.115jon.site" or "auth.lvh.me"
+    baseHost = new URL(c.env.AUTH_URL).hostname; // e.g. "auth.115jon.com" or "auth.lvh.me"
   } catch {
     console.error(`[kova-auth] AUTH_URL is not a valid URL: "${c.env.AUTH_URL}"`);
     return next();
@@ -162,6 +165,13 @@ app.use("/api/webhooks/*", platformSessionOnly);
 app.use("/api/device-challenges/:id/approve", platformSessionOnly);
 app.use("/api/device-challenges/:id/deny", platformSessionOnly);
 app.use("/api/user/set-initial-password", platformSessionOnly);
+// App sessions read the profile; changing it needs a Kova session.
+app.use("/api/user/*", async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  return platformSessionOnly(c, next);
+});
+// Consent is the user's to give, on Kova's own page (routes/consent.ts).
+app.use("/api/consent/*", platformSessionOnly);
 
 // ── Route modules ─────────────────────────────────────────────────────────────
 app.route("/api/auth", authRouter);
@@ -174,6 +184,7 @@ app.route("/api/pub/apps", pubAppsRouter);
 app.route("/api/webhooks", webhooksRouter);
 app.route("/api/device-challenges", deviceChallengesRouter);
 app.route("/api/security", securityRouter);
+app.route("/api/consent", consentRouter);
 
 // ── Central OAuth bounce ──────────────────────────────────────────────────────
 // After a social sign-in on the main auth domain, Better Auth redirects here.
@@ -244,10 +255,8 @@ export function createWorker(
 ) {
   return {
     fetch(request: Request, baseEnv: Env, ctx: ExecutionContext) {
-      // auth.115jon.com and auth.115jon.site can both be live during a domain
-      // move; each request sees AUTH_URL as the host it arrived on.
-      const redirect = legacyPageRedirect(baseEnv, request);
-      if (redirect) return redirect;
+      // During a domain move (AUTH_ALT_URLS) each request sees AUTH_URL as
+      // the Kova host it arrived on.
       const env = envForHost(baseEnv, new URL(request.url).hostname);
       if (shouldUseHono(request, env.AUTH_URL)) {
         // Only Kova's own pages, a hosted host's own page and app-scoped
@@ -260,7 +269,7 @@ export function createWorker(
         return assetFetch(request, env, ctx);
       }
 
-      return startFetch(request, env, ctx);
+      return Promise.resolve(startFetch(request, env, ctx)).then(withoutFraming);
     },
     queue: handleQueueBatch,
     scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -269,13 +278,36 @@ export function createWorker(
   };
 }
 
-/** Daily cron (wrangler.toml [triggers]): audit log retention. */
+/**
+ * Kova's own pages are never framed: the consent page, settings and the
+ * dashboard act on the signed-in session, so a framing site could trick a
+ * click (the session cookie is SameSite=None).
+ */
+export function withoutFraming(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Frame-Options", "DENY");
+  const csp = headers.get("Content-Security-Policy");
+  if (!csp) headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  else if (!/frame-ancestors/i.test(csp)) headers.set("Content-Security-Policy", `${csp}; frame-ancestors 'none'`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** Daily cron (wrangler.toml [triggers]): audit log retention, stale app sign-out marks. */
 export async function runScheduledMaintenance(env: Pick<Env, "DB">): Promise<void> {
   try {
     const result = await purgeExpiredAuditLogs(env.DB);
     console.log(`[kova-auth] audit retention: deleted ${result.deleted} rows older than ${new Date(result.cutoff).toISOString()} in ${result.batches} batch(es)${result.complete ? "" : "; more remain for the next run"}`);
   } catch (error) {
     console.error("[kova-auth] audit retention failed", error);
+  }
+  try {
+    // App sign-out marks outlive no session they could still protect.
+    await env.DB
+      .prepare("DELETE FROM app_signout_mark WHERE created_at < ?")
+      .bind(Date.now() - SESSION_EXPIRES_IN_SECONDS * 1000)
+      .run();
+  } catch (error) {
+    console.error("[kova-auth] app sign-out mark cleanup failed", error);
   }
 }
 

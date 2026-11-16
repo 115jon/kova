@@ -71,6 +71,7 @@ const ACTION_MAP: Record<string, ActionMeta> = {
   "user.passwordSet": { label: "Password set", icon: <Shield />, tone: "warning" },
   "app.signIn": { label: "Signed in to app", icon: <LogIn />, tone: "info" },
   "app.signOut": { label: "Signed out of app", icon: <LogOut />, tone: "neutral" },
+  "app.consentGranted": { label: "Allowed app", icon: <Shield />, tone: "neutral" },
   "session.ended": { label: "Session ended", icon: <Activity />, tone: "neutral" },
   "session.revoked": { label: "Session revoked", icon: <Activity />, tone: "danger" },
   "twoFactor.enabled": { label: "2FA enabled", icon: <Shield />, tone: "success" },

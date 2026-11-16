@@ -13,7 +13,7 @@ Unlike legacy monolithic auth platforms, Kova runs completely on the Cloudflare 
 *   **Multi-Tenant Organization Management:** Built-in support for tenant isolation, organization switching, member management, and invite flows.
 *   **Robust Security Suite:** Native support for Two-Factor Authentication (2FA), Secure API Keys, dynamic webhooks, and secure audit logging.
 *   **Developer SDK (`@kova/react`):** A custom, robust React SDK designed to integrate seamlessly into modern React & Next.js client applications.
-*   **Dynamic Subdomains:** Automated hosted-auth routing for applications (e.g. `your-app.auth.115jon.site`).
+*   **Dynamic Subdomains:** Automated hosted-auth routing for applications (e.g. `your-app.auth.115jon.com`).
 
 ---
 

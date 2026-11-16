@@ -6,7 +6,7 @@
 # it as an authorized origin and redirect URI.
 #
 # Domain structure (mirrors production exactly):
-#   Production:  auth.115jon.site       /  *.auth.115jon.site
+#   Production:  auth.115jon.com       /  *.auth.115jon.com
 #   Local dev:   auth.lvh.me           /  *.auth.lvh.me
 #
 # How it works:
@@ -37,7 +37,7 @@
 # ── Root auth domain: https://auth.lvh.me → wrangler dev ─────────────────────
 #
 # Dashboard and platform sign-in live here.
-# Mirrors: https://auth.115jon.site
+# Mirrors: https://auth.115jon.com
 auth.lvh.me {
 	tls internal
 
@@ -51,7 +51,7 @@ auth.lvh.me {
 # ── Wildcard app subdomains: https://*.auth.lvh.me → wrangler dev ────────────
 #
 # Every registered app gets: https://{auth_slug}.auth.lvh.me
-# Mirrors: https://{auth_slug}.auth.115jon.site
+# Mirrors: https://{auth_slug}.auth.115jon.com
 #
 # The Host header forwarded upstream will be e.g. "my-app-a1b2c3.auth.lvh.me".
 # The subdomain middleware strips ".auth.lvh.me" to extract "my-app-a1b2c3"

@@ -8,8 +8,8 @@ vi.mock("better-auth", async (original) => ({
 }));
 
 const env = {
-  AUTH_URL: "https://auth.115jon.site",
-  DASHBOARD_URL: "https://auth.115jon.site",
+  AUTH_URL: "https://auth.115jon.com",
+  DASHBOARD_URL: "https://auth.115jon.com",
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-12345",
   GOOGLE_CLIENT_ID: "g",
   GOOGLE_CLIENT_SECRET: "g",

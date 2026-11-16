@@ -26,7 +26,7 @@ describe("/api/security/not-me", () => {
   const post = (value: string) =>
     h.fetch("/api/security/not-me", {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://auth.115jon.site" },
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://auth.115jon.com" },
       body: new URLSearchParams({ token: value }).toString(),
     });
 
@@ -103,14 +103,14 @@ describe("/api/security/not-me", () => {
 
     const html = await (await post(value)).text();
 
-    expect(html).toContain(`href="https://auth.115jon.site/reset-password?pk=${encodeURIComponent(app.publishableKey)}"`);
+    expect(html).toContain(`href="https://auth.115jon.com/reset-password?pk=${encodeURIComponent(app.publishableKey)}"`);
     expect(html).toContain("Reset your password");
   });
 
   it("uses Kova's reset page when the alert has no app", async () => {
     const value = await signNotMeToken(TEST_SECRET, { u: user.id, a: "alert_noapp", e: Date.now() + 60_000, app: null, t: Date.now() });
 
-    expect(await (await post(value)).text()).toContain('href="https://auth.115jon.site/reset-password"');
+    expect(await (await post(value)).text()).toContain('href="https://auth.115jon.com/reset-password"');
   });
 
   it("rejects expired and tampered tokens with the same page", async () => {

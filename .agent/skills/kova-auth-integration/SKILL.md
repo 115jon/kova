@@ -119,7 +119,7 @@ export function AppRoot() {
 }
 ```
 
-Publishable keys are opaque (`pk_dev_*` / `pk_live_*`) and do not encode the auth URL. `authUrl` defaults to the hosted service, `https://auth.115jon.site`, so this is also valid against hosted Kova:
+Publishable keys are opaque (`pk_dev_*` / `pk_live_*`) and do not encode the auth URL. `authUrl` defaults to the hosted service, `https://auth.115jon.com`, so this is also valid against hosted Kova:
 
 ```tsx
 <KovaAuthProvider publishableKey={import.meta.env.VITE_KOVA_AUTH_PUBLISHABLE_KEY}>
@@ -205,6 +205,14 @@ For custom UI, use `useSignIn()` and `useSignUp()`. Do not reimplement Kova's ca
 6. The SDK observes the session and obtains an app-scoped bearer token when needed.
 7. The app redirects to its local route.
 
+### A visitor already signed in to Kova (consent)
+
+An app can turn the browser's Kova session into its own app session (`get-session` with its key, `POST /api/pub/apps/:pk/session-token`) only once the user has allowed it, on Kova's `/consent` page. Until then `get-session` answers `null` with a `Kova-Consent-Required: <consent page URL>` header, and `session-token` answers `403 { error: "consent_required", consentUrl }`. The SDK exposes this as `useAuth().consentRequired` / `requestConsent()`, and `<SignIn />` shows **Continue with your Kova account**. Signing in through the app's own form, the SDK social bounce or the hosted page counts as consent. First-party apps (`application.first_party`, set by platform admins) are never asked.
+
+### What an app session can do
+
+An app session reads the profile (`get-session`, `list-accounts`, `GET /api/user/*`), uses its own app's data (`/api/pub/apps/:pk/*`), and signs out of its own sessions. Profile writes (`update-user`, `/api/user/*` writes), email, password, passkeys, 2FA, linked accounts, deleting the account, provider tokens and OAuth authorize/consent answer `403 platform_session_required`: send users to Kova settings for those.
+
 ### Social OAuth in an embedded app
 
 The SDK uses a central OAuth bounce because providers should not require a new callback registration for every consumer app.
@@ -238,7 +246,7 @@ Every application has one sign-in URL. The app's Overview tab in the dashboard s
 - After sign-in Kova redirects to `redirect_url?kova_auth_code=...` (also sent as `code=`, plus `state=` when the link carried one). Exchange the code once with `POST {KOVA_AUTH_URL}/api/pub/apps/{pk}/exchange-code` and body `{ "code": "..." }`. The response holds the app-scoped session token. `@kova/react` does this automatically.
 - The SDK only consumes a `kova_auth_code` whose `state` it minted itself. Build the hosted URL with `createHostedSignInUrl({ authUrl, publishableKey, redirectUrl })` from `@115jon/kova-react`. Call it in a click handler, not during render or on the server, because the state is saved to this browser's localStorage when minted: `onClick={() => window.location.assign(createHostedSignInUrl({ authUrl, publishableKey, redirectUrl }))}`. Custom integrations must generate `state`, store it, and reject a code whose `state` does not match a flow they started.
 - `native_handoff=1` is a legacy hint. It is accepted and not required.
-- `https://{auth_slug}.auth.115jon.site/sign-in?redirect_url=...` (or the app's custom domain) is a short alias that forwards to the same page. It also accepts `redirect_uri`, and passes `state` through.
+- `https://{auth_slug}.auth.115jon.com/sign-in?redirect_url=...` (or the app's custom domain) is a short alias that forwards to the same page. It also accepts `redirect_uri`, and passes `state` through.
 
 Use the hosted page when you want Kova to own the login UI, and for native apps. Use the embedded SDK components when the application owns the login page composition. Both read the same Appearance and Providers settings.
 
@@ -418,6 +426,7 @@ There are two relevant session types:
 
 - Same-origin cookie session: call Kova sign-out or revoke the specific device session.
 - Cross-origin app bearer session: revoke the app-scoped session through the Kova app endpoint, clear local storage/secure storage, then navigate away.
+- `POST /api/auth/sign-out` with the app's key from the app's origin ends that app's sessions in this browser (and marks the browser so its Kova cookie cannot mint a new one until the user signs in to the app again). It never signs the browser out of Kova or of other apps.
 
 Do not clear only the frontend token while leaving a valid app session in Kova if the token can be recovered or replayed. Do not globally destroy unrelated platform sessions unless that is explicitly intended.
 

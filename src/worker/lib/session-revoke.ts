@@ -13,14 +13,23 @@
 export async function revokeUserSessions(
   env: Pick<Env, "DB" | "KV">,
   userId: string,
-  filter: { only?: string; except?: string; appId?: string } = {},
+  filter: { only?: string; except?: string; appId?: string; parentSessionId?: string } = {},
 ): Promise<number> {
-  // `appId` keeps the revoke to one app's sessions (session.app_id).
+  // `appId` keeps the revoke to one app's sessions (session.app_id), and
+  // `parentSessionId` to the ones minted for one browser session.
+  const where = ["userId = ?"];
+  const binds: string[] = [userId];
+  if (filter.appId !== undefined) {
+    where.push("app_id = ?");
+    binds.push(filter.appId);
+  }
+  if (filter.parentSessionId !== undefined) {
+    where.push("parent_session_id = ?");
+    binds.push(filter.parentSessionId);
+  }
   const rows = await env.DB
-    .prepare(filter.appId === undefined
-      ? "SELECT id, token FROM session WHERE userId = ?"
-      : "SELECT id, token FROM session WHERE userId = ? AND app_id = ?")
-    .bind(...(filter.appId === undefined ? [userId] : [userId, filter.appId]))
+    .prepare(`SELECT id, token FROM session WHERE ${where.join(" AND ")}`)
+    .bind(...binds)
     .all<{ id: string; token: string }>()
     .then((result) => result.results ?? []);
   const targets = rows.filter((row) =>

@@ -11,6 +11,7 @@
  *   bearer plugin `set-auth-token` header.
  */
 import type { Application } from "../applications";
+import { grantAppConsent } from "./app-consent";
 import { resolveAppScopedSession } from "./app-session";
 
 const LISTING_PATHS = ["/list-sessions", "/admin/list-user-sessions"];
@@ -93,6 +94,8 @@ export async function withAppScopedTokens(
       via: "session_token",
       kv: input.kv,
     });
+    // The user just signed in through the app's own form: their consent for it.
+    if (appSession) await grantAppConsent(input.db, row.userId, input.app.id);
     return appSession?.token;
   };
 

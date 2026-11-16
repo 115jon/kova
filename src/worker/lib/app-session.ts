@@ -109,39 +109,69 @@ export async function slideSessionExpiry(
 }
 
 /**
- * A browser whose app session was signed out from another device keeps its
- * auth-domain cookie (sign-out is per app), and that cookie would silently
- * mint a new app session on the next /session-token or get-session. This KV
- * mark on (parent session, app) stops that until the browser signs in to the
- * app again (insertAppScopedSession with that parent clears it). It holds
- * two ids, nothing else, and lapses with the session lifetime.
+ * A browser whose app session was signed out (from another device, or by the
+ * app's own sign-out) keeps its auth-domain cookie (sign-out is per app), and
+ * that cookie would silently mint a new app session on the next
+ * /session-token or get-session. A mark on (parent session, app) stops that
+ * until the browser signs in to the app again (insertAppScopedSession with
+ * that parent clears it). It holds two ids, nothing else.
+ *
+ * The mark lives in D1 (app_signout_mark, migration 0033), read and written
+ * with the session rows themselves, so it holds the moment sign-out answers.
+ * Marks written to KV before that are still honoured until they lapse.
  */
 function revokedParentKey(parentSessionId: string, appId: string): string {
   return `app-session-revoked:${appId}:${parentSessionId}`;
 }
 
+
+/** Marks the parents. False when the D1 write failed, so the caller can say so. */
 export async function markParentsRevoked(
-  kv: Pick<Env["KV"], "put">,
+  store: { DB: D1Database },
   parentSessionIds: Iterable<string>,
   appId: string,
-): Promise<void> {
-  await Promise.all([...new Set(parentSessionIds)].map(async (parent) => {
-    try {
-      await kv.put(revokedParentKey(parent, appId), "1", { expirationTtl: SESSION_EXPIRES_IN_SECONDS });
-    } catch {
-      // Best effort: the revoked session itself is gone either way.
-    }
-  }));
-}
-
-/** True while `parentSessionId`'s session for the app stays signed out (markParentsRevoked). */
-export async function parentRevoked(kv: Pick<Env["KV"], "get">, parentSessionId: string, appId: string): Promise<boolean> {
-  // Fails open: a KV outage must not sign every browser out of every app.
+): Promise<boolean> {
+  const parents = [...new Set(parentSessionIds)];
+  if (parents.length === 0) return true;
   try {
-    return (await kv.get(revokedParentKey(parentSessionId, appId))) !== null;
+    const now = Date.now();
+    await store.DB.batch(parents.map((parent) =>
+      store.DB
+        .prepare("INSERT OR REPLACE INTO app_signout_mark (parent_session_id, app_id, created_at) VALUES (?, ?, ?)")
+        .bind(parent, appId, now)));
+    return true;
   } catch {
     return false;
   }
+}
+
+/** True while `parentSessionId`'s session for the app stays signed out (markParentsRevoked). */
+export async function parentRevoked(store: { DB: D1Database; KV?: Pick<Env["KV"], "get"> }, parentSessionId: string, appId: string): Promise<boolean> {
+  try {
+    const row = await store.DB
+      .prepare("SELECT 1 AS marked FROM app_signout_mark WHERE parent_session_id = ? AND app_id = ? LIMIT 1")
+      .bind(parentSessionId, appId)
+      .first();
+    if (row) return true;
+  } catch {
+    // Fails open: an outage must not sign every browser out of every app.
+  }
+  if (!store.KV) return false;
+  try {
+    return (await store.KV.get(revokedParentKey(parentSessionId, appId))) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Lifts the mark: the browser signed in to the app again. Best effort. */
+export async function clearParentRevoked(store: { DB: D1Database; KV?: Pick<Env["KV"], "delete"> }, parentSessionId: string, appId: string): Promise<void> {
+  await store.DB
+    .prepare("DELETE FROM app_signout_mark WHERE parent_session_id = ? AND app_id = ?")
+    .bind(parentSessionId, appId)
+    .run()
+    .catch(() => undefined);
+  await store.KV?.delete(revokedParentKey(parentSessionId, appId)).catch(() => undefined);
 }
 
 export type AppSessionRow = {
@@ -190,7 +220,7 @@ export async function resolveAppScopedSession(
     cf?: IncomingRequestCfProperties;
     /** Which flow is asking. Defaults to "session_token". */
     via?: AppSignInVia;
-    /** Where sign-outs from another device are marked (markParentsRevoked). */
+    /** Where sign-outs from another device were marked before D1 (markParentsRevoked). */
     kv?: Pick<Env["KV"], "get">;
   },
 ): Promise<AppSessionRow | null> {
@@ -205,7 +235,7 @@ export async function resolveAppScopedSession(
   if (caller.app_id === input.appId) return caller as AppSessionRow;
   // This browser's session for the app was signed out from another device:
   // no silent replacement, the browser signs in to the app again.
-  if (input.kv && (await parentRevoked(input.kv, input.parentSessionId, input.appId))) return null;
+  if (await parentRevoked({ DB: db, KV: input.kv }, input.parentSessionId, input.appId)) return null;
 
   const existing = await db
     .prepare(
@@ -279,7 +309,7 @@ export async function insertAppScopedSession(
     now?: number;
     cf?: IncomingRequestCfProperties;
     audit?: { via: AppSignInVia; actorName?: string | null; actorEmail?: string | null };
-    /** With a parent: clears that parent's signed-out mark for the app (a fresh sign-in). */
+    /** With a parent: also clears a signed-out mark left in KV before D1 held them. */
     kv?: Pick<Env["KV"], "delete">;
   },
 ): Promise<void> {
@@ -310,12 +340,8 @@ export async function insertAppScopedSession(
       ...geoPresent.map(([, value]) => value),
     )
     .run();
-  if (input.kv && input.parentSessionId) {
-    try {
-      await input.kv.delete(revokedParentKey(input.parentSessionId, input.appId));
-    } catch {
-      // Best effort: a mark left behind stops silent refreshes until it lapses.
-    }
+  if (input.parentSessionId) {
+    await clearParentRevoked({ DB: db, KV: input.kv }, input.parentSessionId, input.appId);
   }
 
   if (!input.audit) return;

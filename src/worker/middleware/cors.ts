@@ -74,7 +74,7 @@ const memoryOriginCache = new Map<string, { allowed: boolean; expiresAt: number 
 // This set is for FIRST-PARTY services only: the auth server's own dashboard,
 // internal tooling, and hardcoded dev servers.
 //
-// External SDK consumers (e.g. cdn.115jon.site, meet.115jon.site) must be
+// External SDK consumers (e.g. cdn.115jon.com, yap.115jon.com) must be
 // registered as Applications in the Admin Dashboard.  Do not add arbitrary
 // third-party origins here.
 export const STATIC_ORIGINS = new Set<string>([
@@ -411,6 +411,9 @@ export async function buildCorsHeaders(
     "Access-Control-Allow-Headers":
       "Content-Type, Authorization, X-Publishable-Key, X-Kova-Auth-SDK",
     "Access-Control-Allow-Credentials": credentials ? "true" : "false",
+    // A keyed get-session that needs the user's consent says where to get it
+    // (lib/app-consent).
+    "Access-Control-Expose-Headers": "Kova-Consent-Required",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };

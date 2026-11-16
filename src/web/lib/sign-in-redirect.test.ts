@@ -81,11 +81,11 @@ describe("sign-in redirect helpers", () => {
   });
 
   it("builds the app sign-in URL the dashboard shows and the hosted alias forwards to", () => {
-    expect(appSignInUrl("https://auth.115jon.site", "pk_live_abc", "t3code://app/auth/kova")).toBe(
-      "https://auth.115jon.site/sign-in?pk=pk_live_abc&redirect_url=t3code%3A%2F%2Fapp%2Fauth%2Fkova",
+    expect(appSignInUrl("https://auth.115jon.com", "pk_live_abc", "t3code://app/auth/kova")).toBe(
+      "https://auth.115jon.com/sign-in?pk=pk_live_abc&redirect_url=t3code%3A%2F%2Fapp%2Fauth%2Fkova",
     );
-    expect(appSignInUrl("https://auth.115jon.site/", "pk_dev_x")).toBe(
-      "https://auth.115jon.site/sign-in?pk=pk_dev_x",
+    expect(appSignInUrl("https://auth.115jon.com/", "pk_dev_x")).toBe(
+      "https://auth.115jon.com/sign-in?pk=pk_dev_x",
     );
   });
 

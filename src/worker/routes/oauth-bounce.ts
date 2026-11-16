@@ -5,7 +5,7 @@
  *
  * Google (and all OAuth providers) require explicit registration of every
  * callback URL in their developer console. This doesn't scale to per-app
- * subdomains — you'd need to add {slug}.auth.115jon.site/api/auth/callback/google
+ * subdomains — you'd need to add {slug}.auth.115jon.com/api/auth/callback/google
  * for every application ever created.
  *
  * ## How it works (mirrors Clerk's Central OAuth Proxy pattern)
@@ -16,7 +16,7 @@
  *
  *   2. The main domain's Better Auth instance handles the OAuth callback.
  *      Only ONE callback URL needs to be in Google Console (ever):
- *        Production:  https://auth.115jon.site/api/auth/callback/google
+ *        Production:  https://auth.115jon.com/api/auth/callback/google
  *        Dev:         https://auth.lvh.me/api/auth/callback/google
  *
  *   3. Better Auth redirects to /api/hosted/oauth-complete?ctx=<b64> after
@@ -49,7 +49,8 @@ import type { Context } from "hono";
 import type { KVNamespace } from "@cloudflare/workers-types";
 import { getApplicationById, getApplicationByPublishableKey, isRedirectUriAllowed } from "../applications";
 import { createAuth } from "../auth";
-import { insertAppScopedSession } from "../lib/app-session";
+import { consentPageUrl, hasAppConsent } from "../lib/app-consent";
+import { clearParentRevoked, insertAppScopedSession } from "../lib/app-session";
 import { createAuthTicket, createSessionTransferCode } from "../lib/auth-ticket";
 import { escapeHtml, jsonForHtmlScript } from "../lib/html";
 import { isSafeHostedReturnPath } from "../lib/device-code";
@@ -268,10 +269,10 @@ export async function handleOAuthBounce(
   // ── SDK embedded flow (mode=sdk) ────────────────────────────────────────────
   //
   // When an embedded SDK consumer (e.g. a cross-origin SPA at workers.dev)
-  // initiates OAuth, it sets callbackURL = auth.115jon.site/api/hosted/oauth-complete?mode=sdk&pk=...&redirect_uri=...
+  // initiates OAuth, it sets callbackURL = auth.115jon.com/api/hosted/oauth-complete?mode=sdk&pk=...&redirect_uri=...
   //
-  // After Google → Better Auth callback creates a session on auth.115jon.site, the
-  // browser navigates here.  Because we are ON auth.115jon.site, the session
+  // After Google → Better Auth callback creates a session on auth.115jon.com, the
+  // browser navigates here.  Because we are ON auth.115jon.com, the session
   // cookie IS available — no cross-domain cookie restriction.
   //
   // We create a 60s single-use transfer code and redirect to the consumer app
@@ -320,6 +321,18 @@ export async function handleOAuthBounce(
     return Response.redirect(`https://${subdomainHost}/sign-in`, 302);
   }
 
+  // The ticket hands this browser's Kova session to the app's hosted host, so
+  // it needs the user's consent for the app like the SDK bounce does.
+  if (!(await hasAppConsent(c.env.DB, session.user.id, app))) {
+    if (c.req.query("kova_consent") === "denied") {
+      return c.html(
+        `<p style="font-family:monospace;color:#f87171;padding:32px">You didn't allow ${escapeHtml(app.display_name || app.name)} to use your Kova account. You can close this page.</p>`,
+        403
+      );
+    }
+    return Response.redirect(consentPageUrl(c.env.AUTH_URL, app.publishable_key, c.req.url), 302);
+  }
+
   // Issue a short-lived ticket the subdomain will exchange for its own session
   const ticket = await createAuthTicket(c.env.KV, {
     userId: session.user.id,
@@ -329,7 +342,7 @@ export async function handleOAuthBounce(
   });
 
   // Build subdomain URL — derive from AUTH_URL
-  // auth.115jon.site  →  {slug}.auth.115jon.site
+  // auth.115jon.com  →  {slug}.auth.115jon.com
   const authUrl = new URL(c.env.AUTH_URL);
   const subdomainOrigin = `${authUrl.protocol}//${ctx.slug}.${authUrl.hostname}`;
 
@@ -425,6 +438,16 @@ async function handleSdkBounce(
     return failTo("ALREADY_USED");
   }
 
+  // Handing the browser's Kova session to the app needs the user's consent
+  // for it (lib/app-consent), even right after a sign-in: an app can start a
+  // provider round trip, or catch a browser that just signed in elsewhere,
+  // without the user ever choosing this app. Kova's consent page asks once
+  // and comes back here.
+  if (!(await hasAppConsent(c.env.DB, session.user.id, app))) {
+    if (c.req.query("kova_consent") === "denied") return failTo("CONSENT_DENIED");
+    return Response.redirect(consentPageUrl(c.env.AUTH_URL, pk, c.req.url), 302);
+  }
+
   // Extract the raw session token.
   // Better Auth's session object has `session.token` — the raw value stored as cookie.
   // We cast via unknown because the Better Auth types don't expose `token` on the
@@ -462,7 +485,7 @@ async function handleSdkBounce(
   // ── Restore previous platform session (Bug 2 mitigation) ─────────────────
   //
   // The OAuth callback made the SDK-user's session the "active" cookie on
-  // auth.115jon.site. This would switch the admin dashboard to the SDK user.
+  // auth.115jon.com. This would switch the admin dashboard to the SDK user.
   //
   // Fix: call Better Auth's listDeviceSessions → setActive via auth.handler()
   // so we receive the full Response including Set-Cookie headers, then forward
@@ -486,6 +509,14 @@ async function handleSdkBounce(
     if (listRes?.ok) {
       const deviceSessions = (await listRes.json()) as DeviceSessionEntry[];
       const prevToken = pickSessionToRestore(deviceSessions, session.session.id);
+
+      // The user just signed in to the app again in this browser: the session
+      // being restored, if it is theirs, may mint for the app again too.
+      const restored = deviceSessions.find((entry) => entry.session["token"] === prevToken);
+      const restoredUser = (restored as { user?: { id?: unknown } } | undefined)?.user?.id;
+      if (prevToken && restoredUser === session.user.id && typeof restored?.session["id"] === "string") {
+        await clearParentRevoked({ DB: c.env.DB, KV: c.env.KV }, restored.session["id"], app.id);
+      }
 
       if (prevToken) {
         // 2. Call Better Auth's multi-session/set-active endpoint via auth.handler()

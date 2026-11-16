@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5180,
       // The SDK demo makes API calls to VITE_AUTH_URL (https://auth.lvh.me in dev,
-      // https://auth.115jon.site in prod). No proxy needed — the full auth URL is
+      // https://auth.115jon.com in prod). No proxy needed — the full auth URL is
       // passed explicitly. CORS is handled by the kova-auth server's corsMiddleware.
       //
       // If you need to test without Caddy, set VITE_AUTH_URL=http://localhost:5174

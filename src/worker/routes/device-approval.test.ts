@@ -110,8 +110,8 @@ describe("device approval from the app's own page", () => {
     it("falls back to the hosted /device page when unset", async () => {
       h.sqlite.prepare(`UPDATE application SET device_verification_uri = NULL WHERE id = ?`).run(app.id);
       const started = await start();
-      expect(started.verificationUri).toBe(`https://${app.authSlug}.auth.115jon.site/device`);
-      expect(started.verificationUriComplete).toBe(`https://${app.authSlug}.auth.115jon.site/device?code=${started.userCode}`);
+      expect(started.verificationUri).toBe(`https://${app.authSlug}.auth.115jon.com/device`);
+      expect(started.verificationUriComplete).toBe(`https://${app.authSlug}.auth.115jon.com/device?code=${started.userCode}`);
     });
   });
 

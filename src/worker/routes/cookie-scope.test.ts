@@ -90,7 +90,7 @@ describe("session cookie scope", () => {
 
     it("refuses a hosted sign-in host's cookie to other origins", async () => {
       const slug = h.createApp({ allowedOrigins: [WEB], authSlug: "meet" });
-      const response = await h.fetch(new Request("https://meet.auth.115jon.site/api/auth/get-session", {
+      const response = await h.fetch(new Request("https://meet.auth.115jon.com/api/auth/get-session", {
         headers: { origin: WEB, cookie: browser.cookie, "x-publishable-key": slug.publishableKey },
       }));
       expect(response.headers.get("access-control-allow-credentials")).toBe("false");
@@ -137,10 +137,11 @@ describe("session cookie scope", () => {
       expect(response.status).toBe(401);
     });
 
-    it("can sign the browser out with its key", async () => {
+    it("signs the browser out of the app only, never out of Kova, with its key", async () => {
       const response = await jsonPost("/api/auth/sign-out", {}, { origin: WEB, "x-publishable-key": app.publishableKey });
       expect(response.status).toBe(200);
-      expect(sessionCount()).toBe(0);
+      expect(await response.json()).toEqual({ success: true });
+      expect(sessionCount()).toBe(1);
     });
 
     it("cannot sign the browser out without its key", async () => {
@@ -228,8 +229,8 @@ describe("session cookie scope", () => {
     });
 
     it("keeps a hosted host's cookie for its own page only", async () => {
-      const own = await scoped("https://meet.auth.115jon.site/api/auth/get-session", "https://meet.auth.115jon.site");
-      const cross = await scoped("https://meet.auth.115jon.site/api/auth/get-session", WEB);
+      const own = await scoped("https://meet.auth.115jon.com/api/auth/get-session", "https://meet.auth.115jon.com");
+      const cross = await scoped("https://meet.auth.115jon.com/api/auth/get-session", WEB);
       expect(own.headers.get("cookie")).toContain(browser.cookie);
       expect(cross.headers.get("cookie")).toBe("better-auth.two_factor=x");
     });
@@ -251,8 +252,8 @@ describe("session cookie scope", () => {
 
     it("lists a hosted page's sessions without their tokens", async () => {
       h.createApp({ allowedOrigins: [WEB], authSlug: "meet" });
-      const response = await h.fetch(new Request("https://meet.auth.115jon.site/api/auth/list-sessions", {
-        headers: { cookie: browser.cookie, origin: "https://meet.auth.115jon.site" },
+      const response = await h.fetch(new Request("https://meet.auth.115jon.com/api/auth/list-sessions", {
+        headers: { cookie: browser.cookie, origin: "https://meet.auth.115jon.com" },
       }));
       expect(response.status).toBe(200);
       const sessions = (await response.json()) as Array<Record<string, unknown>>;
@@ -277,11 +278,11 @@ describe("session cookie scope", () => {
 describe("firstPartyOrigins", () => {
   it("is the auth and dashboard hosts", () => {
     const origins = firstPartyOrigins({
-      AUTH_URL: "https://auth.115jon.site",
-      DASHBOARD_URL: "https://auth.115jon.site/",
-      AUTH_ALT_URLS: "https://auth.115jon.com",
+      AUTH_URL: "https://auth.115jon.com",
+      DASHBOARD_URL: "https://auth.115jon.com/",
+      AUTH_ALT_URLS: "https://auth.old-host.test",
     });
-    expect([...origins].sort()).toEqual(["https://auth.115jon.com", "https://auth.115jon.site"]);
+    expect([...origins].sort()).toEqual(["https://auth.115jon.com", "https://auth.old-host.test"]);
   });
 
   it("adds local dev servers only when Kova runs locally", () => {

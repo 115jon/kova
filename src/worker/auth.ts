@@ -278,9 +278,9 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
 
         // ── Cross-origin cookie policy ────────────────────────────
         //
-        // Better Auth issues session cookies at auth.115jon.site (the auth
+        // Better Auth issues session cookies at auth.115jon.com (the auth
         // server's own domain).  SDK consumers run on different origins
-        // (e.g., *.workers.dev, *.115jon.site sub-apps).
+        // (e.g., *.workers.dev, *.115jon.com sub-apps).
         //
         // Problem: browsers default to SameSite=Lax for cookies.
         // SameSite=Lax blocks cookie attachment on cross-origin subresource
@@ -309,10 +309,10 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
           //
           // DO NOT add `partitioned: true` (CHIPS) here.
           // CHIPS keys the cookie by (top-level-site × cookie-domain), so a
-          // session cookie issued when the user was at auth.115jon.site would
-          // have partition key auth.115jon.site.  When the SDK demo at
+          // session cookie issued when the user was at auth.115jon.com would
+          // have partition key auth.115jon.com.  When the SDK demo at
           // kova-auth-sdk-demo.jontitor.workers.dev later fetches
-          // auth.115jon.site/api/auth/get-session, the browser uses the NEW
+          // auth.115jon.com/api/auth/get-session, the browser uses the NEW
           // partition key workers.dev — which has no stored cookie — so the
           // session is never sent.  CHIPS is designed for tracker isolation,
           // not cross-site session sharing.
@@ -566,6 +566,20 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 ipAddress?: string | null;
                 userAgent?: string | null;
               }, context: HookContext) => {
+                // A session made on a hosted sign-in host ({slug}.auth…, or an
+                // app's custom domain) is that app's session, never a Kova
+                // session: its cookie lives on a host the app is tied to, so it
+                // must not carry platform reach (lib/platform-session). The
+                // hosted router names the app on the request (setAppId).
+                if (baseURLOverride && req) {
+                  const hostedAppId = getAppId(req);
+                  if (hostedAppId) {
+                    await env.DB
+                      .prepare("UPDATE session SET app_id = ? WHERE id = ? AND (app_id IS NULL OR app_id = '')")
+                      .bind(hostedAppId, session.id)
+                      .run();
+                  }
+                }
                 // The session object only carries userId — look up name+email to
                 // populate the actor columns so the audit log shows a real name.
                 const user = await userSummary(session.userId);

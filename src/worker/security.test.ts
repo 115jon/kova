@@ -47,7 +47,7 @@ function app(overrides: Partial<Application>): Application {
     auth_slug: "app",
     custom_domain: null,
     legacy_publishable_key: null,
-    device_verification_uri: null, sign_in_alerts: true,
+    device_verification_uri: null, sign_in_alerts: true, first_party: false,
     ...overrides,
   };
 }
@@ -183,7 +183,7 @@ describe("dashboard host routing", () => {
 
   it("keeps unknown non-loopback hosts on application resolution", () => {
     expect(isDashboardHost("unknown.auth.lvh.me", "auth.lvh.me")).toBe(false);
-    expect(isDashboardHost("hidden-pine.115jon.com", "auth.115jon.site")).toBe(false);
+    expect(isDashboardHost("hidden-pine.115jon.com", "auth.115jon.com")).toBe(false);
   });
 
   it("allows a DevDoor preview host only while AUTH_URL is the local lvh host", () => {

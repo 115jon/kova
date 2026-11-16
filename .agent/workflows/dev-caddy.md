@@ -6,14 +6,14 @@ description: start local dev with Caddy wildcard subdomain proxy
 
 Runs Caddy as an HTTPS reverse proxy in front of the wrangler dev server,
 enabling `https://*.auth.lvh.me` wildcard subdomains locally — an exact
-mirror of the production `*.auth.115jon.site` setup.
+mirror of the production `*.auth.115jon.com` setup.
 
 **Why `lvh.me` and not `.localhost`:** Google OAuth blocks `.localhost` TLDs as authorized origins. `lvh.me` is a free public DNS service where `*.lvh.me` always resolves to `127.0.0.1` — because it's a real internet domain, Google accepts it.
 
 | Layer | Dev | Production |
 |-------|-----|-----------|
-| Root domain | `https://auth.lvh.me` | `https://auth.115jon.site` |
-| App subdomains | `https://{slug}.auth.lvh.me` | `https://{slug}.auth.115jon.site` |
+| Root domain | `https://auth.lvh.me` | `https://auth.115jon.com` |
+| App subdomains | `https://{slug}.auth.lvh.me` | `https://{slug}.auth.115jon.com` |
 | Backend | wrangler dev `:5174` | Cloudflare Worker |
 | TLS | Caddy local CA (auto-trusted) | Cloudflare edge |
 | Google OAuth | ✅ works (real domain) | ✅ works |

@@ -19,7 +19,7 @@ function json(body: unknown, headers: Record<string, string> = {}): RequestInit 
 }
 
 function hostOf(app: App) {
-  return `https://${app.authSlug}.auth.115jon.site`;
+  return `https://${app.authSlug}.auth.115jon.com`;
 }
 
 describe("promote to production", () => {
@@ -329,7 +329,7 @@ describe("Ralph brand defaults", () => {
   it("brand the hosted device page for the promoted Ralph app by id", async () => {
     const h = createHarness();
     const ralph = h.createApp({ id: RALPH_APP_ID, name: "Ralph", publishableKey: "pk_live_promoted" });
-    const html = await (await h.fetch(`https://${ralph.authSlug}.auth.115jon.site/device`)).text();
+    const html = await (await h.fetch(`https://${ralph.authSlug}.auth.115jon.com/device`)).text();
     expect(html).toContain("--primary: #5865f2;");
   });
 });

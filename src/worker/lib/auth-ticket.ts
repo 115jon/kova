@@ -3,7 +3,7 @@
  *
  * ## Flow (OAuth Authorization Code analogy)
  *
- *  1. User signs in on sdk-demo-abc.auth.115jon.site/sign-in
+ *  1. User signs in on sdk-demo-abc.auth.115jon.com/sign-in
  *  2. After successful sign-in, the hosted page JS calls:
  *       POST /api/hosted/create-ticket
  *       Headers: Cookie: (subdomain session cookie)

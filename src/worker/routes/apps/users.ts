@@ -209,10 +209,12 @@ appUsersRouter.delete("/:userId", async (c) => {
   const { appId } = c.req.param() as { appId?: string };
   const userId = c.req.param("userId");
 
-  await c.env.DB
-    .prepare(`DELETE FROM app_user WHERE app_id = ? AND user_id = ?`)
-    .bind(appId, userId)
-    .run();
+  // Removing the member also withdraws their consent for the app
+  // (lib/app-consent): coming back asks again.
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM app_user WHERE app_id = ? AND user_id = ?`).bind(appId, userId),
+    c.env.DB.prepare(`DELETE FROM app_consent WHERE app_id = ? AND user_id = ?`).bind(appId, userId),
+  ]);
 
   return Response.json({ ok: true });
 });

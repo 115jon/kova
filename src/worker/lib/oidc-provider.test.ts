@@ -53,7 +53,7 @@ describe("legacy claims", () => {
 });
 
 describe("legacyTokenRequest", () => {
-  const url = "https://auth.115jon.site/api/auth/oauth2/token";
+  const url = "https://auth.115jon.com/api/auth/oauth2/token";
 
   it("moves body credentials into Basic for trusted clients", async () => {
     const request = new Request(url, {
@@ -86,7 +86,7 @@ describe("legacyTokenRequest", () => {
 });
 
 describe("legacyAuthorizeUrl", () => {
-  const base = "https://auth.115jon.site/api/auth/oauth2/authorize?client_id=litellm&scope=openid+email+offline_access";
+  const base = "https://auth.115jon.com/api/auth/oauth2/authorize?client_id=litellm&scope=openid+email+offline_access";
 
   it("drops offline_access only when neither PKCE nor an OIDC nonce is present", () => {
     expect(legacyAuthorizeUrl(new URL(base), trusted)?.searchParams.get("scope")).toBe("openid email");

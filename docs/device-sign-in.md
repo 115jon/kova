@@ -18,7 +18,7 @@ Answer to "is this native to the SDK?": the flow itself is Better Auth's. The ap
 ## The flow
 
 ```
-Desktop app                    Kova (auth.115jon.site)              Browser (meet.115jon.site/activate)
+Desktop app                    Kova (auth.115jon.com)              Browser (yap.115jon.com/activate)
 -----------                    -----------------------              ----------------------------------
 startDeviceSignIn() ─────────► POST /api/pub/apps/:pk/device/start
                                plugin issues device_code + user_code
@@ -66,7 +66,7 @@ All under `/api/pub/apps/:pk/device/`, where `:pk` is the app's publishable key 
 
 ## Per-app configuration
 
-- **`application.device_verification_uri`** (migration 0029): where users approve codes. Ralph Meet sets `https://meet.115jon.site/activate`, a Discord-style approval page on the app's own domain. Without it, users are sent to the hosted `{auth_slug}.auth…/device` page.
+- **`application.device_verification_uri`** (migration 0029): where users approve codes. Ralph Meet sets `https://yap.115jon.com/activate`, a Discord-style approval page on the app's own domain. Without it, users are sent to the hosted `{auth_slug}.auth…/device` page.
 - **Allowed origins:** must include the approval page's origin.
 - **`legacy_publishable_key`** (migration 0028): keeps an old key (for example, a promoted `pk_dev`) working for installed apps.
 - **Tables:** migrations 0027 (device codes) and 0026 (the OIDC → `@better-auth/oauth-provider` move that came with Better Auth 1.7) hold the server-side state.
@@ -77,7 +77,7 @@ All under `/api/pub/apps/:pk/device/`, where `:pk` is the app's publishable key 
 import { startDeviceSignIn } from "@kova/react";
 
 const signIn = startDeviceSignIn({
-  authUrl: "https://auth.115jon.site",
+  authUrl: "https://auth.115jon.com",
   publishableKey: "pk_live_…",
   device: { label: "My App Desktop", platform: "windows" },
   onChange: (state) => render(state), // starting → pending {userCode, verificationUriComplete, expiresAt} → approved {sessionToken} | denied | expired | cancelled | error

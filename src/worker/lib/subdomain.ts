@@ -2,7 +2,7 @@
  * subdomain.ts — Host-header parsing and slug→Application resolver.
  *
  * Used by the worker's pre-route middleware to detect and dispatch requests
- * arriving on auth subdomains (*.auth.115jon.site or custom_domain aliases).
+ * arriving on auth subdomains (*.auth.115jon.com or custom_domain aliases).
  *
  * ## Caching strategy
  *
@@ -48,14 +48,14 @@ const DOMAIN_KEY_PREFIX = "domain:";
 /**
  * Extracts the auth slug from the `Host` header.
  *
- * @param host     - The `Host` header value (e.g. "sdk-demo-abc.auth.115jon.site")
- * @param baseHost - The root auth domain (e.g. "auth.115jon.site")
+ * @param host     - The `Host` header value (e.g. "sdk-demo-abc.auth.115jon.com")
+ * @param baseHost - The root auth domain (e.g. "auth.115jon.com")
  * @returns The slug label ("sdk-demo-abc") or null if host is the root domain or unrelated.
  *
  * @example
- * parseAuthSlug("sdk-demo-a1b2c3.auth.115jon.site", "auth.115jon.site") // → "sdk-demo-a1b2c3"
- * parseAuthSlug("auth.115jon.site", "auth.115jon.site")                 // → null (root)
- * parseAuthSlug("evil.example.com", "auth.115jon.site")                 // → null (unrelated)
+ * parseAuthSlug("sdk-demo-a1b2c3.auth.115jon.com", "auth.115jon.com") // → "sdk-demo-a1b2c3"
+ * parseAuthSlug("auth.115jon.com", "auth.115jon.com")                 // → null (root)
+ * parseAuthSlug("evil.example.com", "auth.115jon.com")                 // → null (unrelated)
  */
 export function parseAuthSlug(host: string, baseHost: string): string | null {
   // Exact match → root domain, not a subdomain
@@ -117,7 +117,7 @@ export interface HostedAppContext {
  * @param request  - The incoming fetch Request (Host header is read from here)
  * @param db       - D1 database binding
  * @param kv       - KV namespace binding (used for caching)
- * @param baseHost - Root auth hostname, e.g. "auth.115jon.site"
+ * @param baseHost - Root auth hostname, e.g. "auth.115jon.com"
  */
 export async function resolveAppByHost(
   request: Request,

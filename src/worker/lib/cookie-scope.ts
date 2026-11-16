@@ -12,8 +12,9 @@
  *   against that app.
  * - GET /api/auth/get-session and POST /api/auth/sign-out with the key of a
  *   live app that lists the Origin: get-session answers with that app's own
- *   session (routes/auth.ts), and an app may end the browser's SSO session
- *   when its user signs out.
+ *   session once the user has allowed the app (routes/auth.ts,
+ *   lib/app-consent), and sign-out ends that app's sessions in this browser,
+ *   never the browser's Kova session (lib/app-sign-out).
  * - /api/auth/callback/* and /api/auth/oauth2/callback/*: the identity
  *   provider posts back (Sign in with Apple's form_post carries its Origin).
  *

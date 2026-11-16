@@ -18,6 +18,7 @@ import { Route as SessionsRouteImport } from './routes/sessions'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as OrganizationsRouteImport } from './routes/organizations'
 import { Route as OauthAppsRouteImport } from './routes/oauth-apps'
+import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as AuthErrorRouteImport } from './routes/auth-error'
 import { Route as AuditLogsRouteImport } from './routes/audit-logs'
 import { Route as ApplicationsRouteImport } from './routes/applications'
@@ -74,6 +75,11 @@ const OrganizationsRoute = OrganizationsRouteImport.update({
 const OauthAppsRoute = OauthAppsRouteImport.update({
   id: '/oauth-apps',
   path: '/oauth-apps',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsentRoute = ConsentRouteImport.update({
+  id: '/consent',
+  path: '/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthErrorRoute = AuthErrorRouteImport.update({
@@ -145,6 +151,7 @@ export interface FileRoutesByFullPath {
   '/applications': typeof ApplicationsRoute
   '/audit-logs': typeof AuditLogsRoute
   '/auth-error': typeof AuthErrorRoute
+  '/consent': typeof ConsentRoute
   '/oauth-apps': typeof OauthAppsRoute
   '/organizations': typeof OrganizationsRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/applications': typeof ApplicationsRoute
   '/audit-logs': typeof AuditLogsRoute
   '/auth-error': typeof AuthErrorRoute
+  '/consent': typeof ConsentRoute
   '/oauth-apps': typeof OauthAppsRoute
   '/organizations': typeof OrganizationsRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -192,6 +200,7 @@ export interface FileRoutesById {
   '/applications': typeof ApplicationsRoute
   '/audit-logs': typeof AuditLogsRoute
   '/auth-error': typeof AuthErrorRoute
+  '/consent': typeof ConsentRoute
   '/oauth-apps': typeof OauthAppsRoute
   '/organizations': typeof OrganizationsRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -217,6 +226,7 @@ export interface FileRouteTypes {
     | '/applications'
     | '/audit-logs'
     | '/auth-error'
+    | '/consent'
     | '/oauth-apps'
     | '/organizations'
     | '/reset-password'
@@ -240,6 +250,7 @@ export interface FileRouteTypes {
     | '/applications'
     | '/audit-logs'
     | '/auth-error'
+    | '/consent'
     | '/oauth-apps'
     | '/organizations'
     | '/reset-password'
@@ -263,6 +274,7 @@ export interface FileRouteTypes {
     | '/applications'
     | '/audit-logs'
     | '/auth-error'
+    | '/consent'
     | '/oauth-apps'
     | '/organizations'
     | '/reset-password'
@@ -287,6 +299,7 @@ export interface RootRouteChildren {
   ApplicationsRoute: typeof ApplicationsRoute
   AuditLogsRoute: typeof AuditLogsRoute
   AuthErrorRoute: typeof AuthErrorRoute
+  ConsentRoute: typeof ConsentRoute
   OauthAppsRoute: typeof OauthAppsRoute
   OrganizationsRoute: typeof OrganizationsRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -368,6 +381,13 @@ declare module '@tanstack/react-router' {
       path: '/oauth-apps'
       fullPath: '/oauth-apps'
       preLoaderRoute: typeof OauthAppsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/consent': {
+      id: '/consent'
+      path: '/consent'
+      fullPath: '/consent'
+      preLoaderRoute: typeof ConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth-error': {
@@ -463,6 +483,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApplicationsRoute: ApplicationsRoute,
   AuditLogsRoute: AuditLogsRoute,
   AuthErrorRoute: AuthErrorRoute,
+  ConsentRoute: ConsentRoute,
   OauthAppsRoute: OauthAppsRoute,
   OrganizationsRoute: OrganizationsRoute,
   ResetPasswordRoute: ResetPasswordRoute,

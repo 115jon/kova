@@ -213,7 +213,7 @@ export async function revokeAppSessions(
     : 0;
   // The caller's own browser keeps minting: only the others' parents are marked.
   await markParentsRevoked(
-    env.KV,
+    env,
     ended.flatMap((row) => row.parent_session_id && row.parent_session_id !== caller.parentSessionId ? [row.parent_session_id] : []),
     caller.app.id,
   );

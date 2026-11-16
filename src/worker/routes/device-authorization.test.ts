@@ -21,7 +21,7 @@ type Started = {
 const T0 = new Date("2026-10-21T12:00:00.000Z").getTime();
 
 function hostOf(app: App) {
-  return `https://${app.authSlug}.auth.115jon.site`;
+  return `https://${app.authSlug}.auth.115jon.com`;
 }
 
 function json(body: unknown, headers: Record<string, string> = {}): RequestInit {
@@ -401,7 +401,7 @@ describe("device sign-in", () => {
       h.createApp({ name: "Evil", allowedOrigins: ["https://evil.example"] });
       const registeredElsewhere = await decide("approve", started.userCode, { origin: "https://evil.example" });
       expect(registeredElsewhere.status).toBe(403);
-      const sibling = await decide("approve", started.userCode, { origin: "https://other.auth.115jon.site" });
+      const sibling = await decide("approve", started.userCode, { origin: "https://other.auth.115jon.com" });
       expect(sibling.status).toBe(403);
       const noOrigin = await h.fetch(`${hostOf(app)}/api/auth/device/approve`, json({ userCode: started.userCode }, { cookie: hostedCookie }));
       expect(noOrigin.status).toBe(403);

@@ -113,7 +113,7 @@ function testDatabase(): { db: D1Database; sqlite: DatabaseSync } {
 function envFor(db: D1Database) {
   return {
     DB: db,
-    CDN_URL: "https://cdn.115jon.site",
+    CDN_URL: "https://cdn.115jon.com",
     CDN_API_KEY: "test-key",
   } as unknown as Env;
 }
@@ -153,7 +153,7 @@ function installFetch(): void {
       if (fetchState.uploadFails) return Response.json({ internal: "provider detail" }, { status: 503 });
       const key = (init?.body as FormData).get("key");
       uploads.push(String(key));
-      return Response.json({ url: `https://cdn.115jon.site/kova-auth/${key}` });
+      return Response.json({ url: `https://cdn.115jon.com/kova-auth/${key}` });
     }
     if (url.includes("/scan/")) return Response.json({ safe: fetchState.scanSafe });
     if (init?.method === "DELETE") {
@@ -170,7 +170,7 @@ describe("wallpaper library", () => {
     sqlite.prepare(
       `INSERT INTO user_wallpapers (user_id, wallpaper_url, effect, updated_at)
        VALUES (?, ?, ?, ?)`,
-    ).run("user_library", "https://cdn.115jon.site/kova-auth/wallpapers/user_library/old.jpg", "dither", 1700000000000);
+    ).run("user_library", "https://cdn.115jon.com/kova-auth/wallpapers/user_library/old.jpg", "dither", 1700000000000);
     sqlite.exec(migration("0023_user_wallpaper_uploads.sql"));
 
     const row = sqlite.prepare("SELECT id, content_type, created_at FROM user_wallpaper_uploads").get() as {
@@ -220,7 +220,7 @@ describe("wallpaper library", () => {
     });
     expect(uploads).toHaveLength(7);
     expect(deletes).toEqual([
-      `https://cdn.115jon.site/files/kova-auth/${urls[0]?.replace("https://cdn.115jon.site/kova-auth/", "")}`,
+      `https://cdn.115jon.com/files/kova-auth/${urls[0]?.replace("https://cdn.115jon.com/kova-auth/", "")}`,
     ]);
 
     const cleared = await userRouter.request("/wallpaper", { method: "DELETE" }, env, executionContext());
@@ -254,7 +254,7 @@ describe("wallpaper library", () => {
         ).run(
           `ffffffff${index}`,
           "user_library",
-          `https://cdn.115jon.site/kova-auth/wallpapers/user_library/old-${index}.png`,
+          `https://cdn.115jon.com/kova-auth/wallpapers/user_library/old-${index}.png`,
           "image/png",
           stamp,
         );
@@ -326,15 +326,15 @@ describe("wallpaper library", () => {
     sqlite.prepare(
       `INSERT INTO user_wallpaper_uploads (id, user_id, url, content_type, created_at)
        VALUES (?, ?, ?, ?, ?)`,
-    ).run("other-upload", "other_user", "https://cdn.115jon.site/kova-auth/wallpapers/other_user/a.png", "image/png", 1700000000000);
+    ).run("other-upload", "other_user", "https://cdn.115jon.com/kova-auth/wallpapers/other_user/a.png", "image/png", 1700000000000);
     sqlite.prepare(
       `INSERT INTO user_wallpapers (user_id, wallpaper_url, effect, updated_at)
        VALUES (?, ?, ?, ?)`,
-    ).run("user_library", "https://cdn.115jon.site/kova-auth/wallpapers/user_library/a.png", "none", 1700000000000);
+    ).run("user_library", "https://cdn.115jon.com/kova-auth/wallpapers/user_library/a.png", "none", 1700000000000);
     sqlite.prepare(
       `INSERT INTO user_wallpaper_uploads (id, user_id, url, content_type, created_at)
        VALUES (?, ?, ?, ?, ?)`,
-    ).run("active-upload", "user_library", "https://cdn.115jon.site/kova-auth/wallpapers/user_library/a.png", "image/png", 1700000000000);
+    ).run("active-upload", "user_library", "https://cdn.115jon.com/kova-auth/wallpapers/user_library/a.png", "image/png", 1700000000000);
 
     const env = envFor(db);
     const otherDelete = await userRouter.request("/wallpapers/other-upload", { method: "DELETE" }, env);

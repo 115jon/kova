@@ -82,15 +82,15 @@ function app(redirectUris: string[]): Application {
     auth_slug: "mira",
     custom_domain: null,
     legacy_publishable_key: null,
-    device_verification_uri: null, sign_in_alerts: true,
+    device_verification_uri: null, sign_in_alerts: true, first_party: false,
   };
 }
 
 function request(redirectUri: string, state: string, origin?: string): Request {
-  return new Request("https://mira.auth.115jon.site/api/hosted/create-ticket", {
+  return new Request("https://mira.auth.115jon.com/api/hosted/create-ticket", {
     method: "POST",
     headers: {
-      host: "mira.auth.115jon.site",
+      host: "mira.auth.115jon.com",
       "content-type": "application/json",
       ...(origin ? { origin } : {}),
     },
@@ -105,7 +105,7 @@ async function postTicket(redirectUri: string, origin?: string) {
     DB: {},
     KV: {},
     BETTER_AUTH_SECRET: "test-secret",
-    AUTH_URL: "https://auth.115jon.site",
+    AUTH_URL: "https://auth.115jon.com",
   };
   return hostedAuthRouter.request(
     request(redirectUri, "app-nonce", origin),
@@ -185,8 +185,8 @@ describe("hosted create-ticket origin", () => {
   const redirect = "https://app.example.com/callback";
 
   it.each([
-    "https://mira.auth.115jon.site",
-    "https://auth.115jon.site",
+    "https://mira.auth.115jon.com",
+    "https://auth.115jon.com",
   ])("accepts the hosted page itself and the auth server (%s)", async (origin) => {
     expect((await postTicket(redirect, origin)).status).toBe(200);
   });
@@ -213,11 +213,11 @@ describe("hosted Better Auth proxy", () => {
       DB: db,
       KV: {},
       BETTER_AUTH_SECRET: "test-secret",
-      AUTH_URL: "https://auth.115jon.site",
+      AUTH_URL: "https://auth.115jon.com",
     };
     return hostedAuthRouter.request(
-      new Request(`https://mira.auth.115jon.site${path}`, {
-        headers: { host: "mira.auth.115jon.site", cookie: "__Secure-better-auth.session_token=app-token.sig" },
+      new Request(`https://mira.auth.115jon.com${path}`, {
+        headers: { host: "mira.auth.115jon.com", cookie: "__Secure-better-auth.session_token=app-token.sig" },
       }),
       {},
       env as never,
@@ -244,10 +244,10 @@ describe("hosted per-app sign-in alias", () => {
       DB: {},
       KV: {},
       BETTER_AUTH_SECRET: "test-secret",
-      AUTH_URL: "https://auth.115jon.site",
+      AUTH_URL: "https://auth.115jon.com",
     };
     return hostedAuthRouter.request(
-      new Request(`https://mira.auth.115jon.site${path}`, { headers: { host: "mira.auth.115jon.site" } }),
+      new Request(`https://mira.auth.115jon.com${path}`, { headers: { host: "mira.auth.115jon.com" } }),
       {},
       env as never,
     );
@@ -257,17 +257,17 @@ describe("hosted per-app sign-in alias", () => {
     const res = await get(`/sign-in?redirect_uri=${encodeURIComponent("mira://auth")}&state=app-nonce`);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
-      "https://auth.115jon.site/sign-in?pk=pk_live_mira&redirect_url=mira%3A%2F%2Fauth&state=app-nonce",
+      "https://auth.115jon.com/sign-in?pk=pk_live_mira&redirect_url=mira%3A%2F%2Fauth&state=app-nonce",
     );
   });
 
   it("accepts redirect_url, and sends /sign-up to the sign-up page", async () => {
     const res = await get(`/?redirect_url=${encodeURIComponent("https://app.example.com/callback")}`);
     expect(res.headers.get("location")).toBe(
-      "https://auth.115jon.site/sign-in?pk=pk_live_mira&redirect_url=https%3A%2F%2Fapp.example.com%2Fcallback",
+      "https://auth.115jon.com/sign-in?pk=pk_live_mira&redirect_url=https%3A%2F%2Fapp.example.com%2Fcallback",
     );
     expect((await get("/sign-up")).headers.get("location")).toBe(
-      "https://auth.115jon.site/sign-up?pk=pk_live_mira",
+      "https://auth.115jon.com/sign-up?pk=pk_live_mira",
     );
   });
 

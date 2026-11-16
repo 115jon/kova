@@ -54,6 +54,25 @@ describe("isPlatformOnlyAuthPath", () => {
     "/api/auth/oauth2/client/rotate-secret",
     "/api/auth/oauth2/delete-consent",
     "/api/auth/admin/oauth2/create-client",
+    // Account changes and the user's provider tokens need a Kova session.
+    "/api/auth/update-user",
+    "/api/auth/update-session",
+    "/api/auth/revoke-session",
+    "/api/auth/revoke-sessions",
+    "/api/auth/verify-password",
+    "/api/auth/get-access-token",
+    "/api/auth/refresh-token",
+    "/api/auth/account-info",
+    "/api/auth/email-otp/change-email",
+    "/api/auth/two-factor/enable",
+    "/api/auth/two-factor/generate-backup-codes",
+    "/api/auth/passkey/generate-register-options",
+    "/api/auth/passkey/list-user-passkeys",
+    "/api/auth/delete-user/callback",
+    // OAuth endpoints that act on the user's session.
+    "/api/auth/oauth2/authorize",
+    "/api/auth/oauth2/consent",
+    "/api/auth/oauth2/continue",
   ])("denies %s", (path) => {
     expect(isPlatformOnlyAuthPath(path)).toBe(true);
   });
@@ -64,8 +83,6 @@ describe("isPlatformOnlyAuthPath", () => {
     "/api/auth/sign-in/email",
     "/api/auth/sign-up/email",
     "/api/auth/sign-in/social",
-    "/api/auth/update-user",
-    "/api/auth/revoke-session",
     "/api/auth/list-accounts",
     "/api/auth/multi-session/list-device-sessions",
     "/api/auth/multi-session/set-active",
@@ -78,7 +95,6 @@ describe("isPlatformOnlyAuthPath", () => {
     "/api/auth/passkey/verify-authentication",
     "/api/auth/magic-link/verify",
     "/api/auth/callback/google",
-    "/api/auth/oauth2/authorize",
     "/api/auth/oauth2/token",
     "/api/auth/oauth2/userinfo",
     "/api/auth/oauth2/end-session",

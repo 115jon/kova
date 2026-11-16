@@ -5,8 +5,8 @@ describe("hosted auth client", () => {
   it("sends Google through the platform bounce with the pre-signed oauthCtx", () => {
     const callback = googleCallbackUrl({
       publishableKey: "pk_live_test",
-      authUrl: "https://mira-wulx5t.auth.115jon.site",
-      mainAuthUrl: "https://auth.115jon.site",
+      authUrl: "https://mira-wulx5t.auth.115jon.com",
+      mainAuthUrl: "https://auth.115jon.com",
       redirectUri: "mira://auth",
       state: "nonce",
       mode: "live",
@@ -24,7 +24,7 @@ describe("hosted auth client", () => {
     });
 
     const url = new URL(callback);
-    expect(url.origin).toBe("https://auth.115jon.site");
+    expect(url.origin).toBe("https://auth.115jon.com");
     expect(url.pathname).toBe("/api/hosted/oauth-complete");
     expect(url.searchParams.get("ctx")).toBe("payload.sig");
   });

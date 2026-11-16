@@ -47,8 +47,8 @@ describe("device codes and context", () => {
   });
 
   it("builds the app's hosted verification URI", () => {
-    expect(hostedVerificationUri("https://auth.115jon.site", "ralph")).toBe("https://ralph.auth.115jon.site/device");
-    expect(hostedVerificationUri("https://auth.115jon.site", null)).toBeNull();
-    expect(hostedVerificationUri("https://auth.115jon.site", "Bad.Slug")).toBeNull();
+    expect(hostedVerificationUri("https://auth.115jon.com", "ralph")).toBe("https://ralph.auth.115jon.com/device");
+    expect(hostedVerificationUri("https://auth.115jon.com", null)).toBeNull();
+    expect(hostedVerificationUri("https://auth.115jon.com", "Bad.Slug")).toBeNull();
   });
 });

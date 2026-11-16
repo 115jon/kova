@@ -103,6 +103,18 @@ describe("composed Worker boundary", () => {
     expect(bundle).not.toMatch(/^import /m);
   });
 
+  it("never lets Kova's own pages be framed", async () => {
+    const composed = createWorker(async () => new Response("page", { headers: { "content-type": "text/html" } }));
+    const response = await composed.fetch(new Request("https://auth.lvh.me/consent?pk=pk_1"), env, ctx);
+    expect(await response.text()).toBe("page");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+
+    const withCsp = createWorker(async () => new Response("page", { headers: { "content-security-policy": "default-src 'self'" } }));
+    const combined = await withCsp.fetch(new Request("https://auth.lvh.me/settings"), env, ctx);
+    expect(combined.headers.get("content-security-policy")).toBe("default-src 'self'; frame-ancestors 'none'");
+  });
+
   it("delegates hosted-auth and custom-host requests to Hono", async () => {
     const composed = createWorker(handler("start"), handler("hono"));
 

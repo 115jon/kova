@@ -194,6 +194,11 @@ appsRouter.patch("/:id", async (c) => {
   if (body.sign_in_alerts !== undefined && typeof body.sign_in_alerts !== "boolean") {
     return Response.json({ error: "sign_in_alerts must be a boolean" }, { status: 400 });
   }
+  // First-party apps skip the consent prompt (lib/app-consent). This router is
+  // admin-only, so only a platform admin can set it.
+  if (body.first_party !== undefined && typeof body.first_party !== "boolean") {
+    return Response.json({ error: "first_party must be a boolean" }, { status: 400 });
+  }
   let app: Application | null;
   try {
     app = await updateApplication(c.env.DB, id, {
@@ -217,6 +222,7 @@ appsRouter.patch("/:id", async (c) => {
       smtp_secure: body.smtp_secure as boolean | undefined,
       device_verification_uri: deviceUri.value,
       sign_in_alerts: body.sign_in_alerts as boolean | undefined,
+      first_party: body.first_party as boolean | undefined,
     }, undefined, existing.environment);
   } catch (error) {
     // Validated under one environment, promoted before the write landed.

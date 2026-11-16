@@ -138,7 +138,7 @@ describe("account API", () => {
     expect(sessionIds(user.id)).toEqual([appSession.id, browser.id].sort());
     expect(await h.kv.get(phone.token)).toBeNull();
     // That browser's Kova cookie cannot quietly mint the phone a new app session.
-    expect(await parentRevoked(h.kv, browser.id, app.id)).toBe(true);
+    expect(await parentRevoked(h.env, browser.id, app.id)).toBe(true);
     const row = h.sqlite.prepare("SELECT actor, targetId, appId, metadata FROM audit_log WHERE action = 'session.revoked'").get() as { actor: string; targetId: string; appId: string; metadata: string };
     expect(row).toMatchObject({ actor: user.id, targetId: phone.id, appId: app.id });
     expect(JSON.parse(row.metadata)).toMatchObject({ by: "user" });
@@ -162,7 +162,7 @@ describe("account API", () => {
     }
     expect((await pub("/sessions/revoke", appSession.token, { method: "POST", body: JSON.stringify({ sessionId: "sess_junk" }) })).status).toBe(429);
 
-    const fromKova = await h.fetch(`https://${app.authSlug}.auth.115jon.site/api/account/sessions/revoke`, {
+    const fromKova = await h.fetch(`https://${app.authSlug}.auth.115jon.com/api/account/sessions/revoke`, {
       method: "POST",
       headers: { cookie: platform.cookie, "content-type": "application/json" },
       body: JSON.stringify({ sessionId: appSession.id }),
@@ -266,7 +266,7 @@ describe("account API", () => {
 
   describe("hosted mount", () => {
     const hosted = (path: string, init: RequestInit = {}) =>
-      h.fetch(`https://${app.authSlug}.auth.115jon.site${path}`, init);
+      h.fetch(`https://${app.authSlug}.auth.115jon.com${path}`, init);
 
     it("serves the whole account to the subdomain's Kova session cookie", async () => {
       const session = await h.createSession(user.id);
@@ -335,7 +335,7 @@ describe("account API", () => {
         expect((await hosted("/api/account/sessions/revoke-others", { method: "POST", headers })).status).toBe(403);
       }
       const sameOrigin = await hosted("/api/account/sessions", {
-        headers: { cookie: platform.cookie, origin: `https://${app.authSlug}.auth.115jon.site` },
+        headers: { cookie: platform.cookie, origin: `https://${app.authSlug}.auth.115jon.com` },
       });
       expect(sameOrigin.status).toBe(200);
       expect(sessionIds(user.id)).toEqual(before);

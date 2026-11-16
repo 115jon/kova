@@ -5,14 +5,24 @@
  * them explicitly. `get-session` already scopes them; this is the shared guard
  * for everything else.
  *
- * What an app-scoped token may still reach under /api/auth, because the SDK and
- * the hosted pages use it: get-session, sign-out, update-user, revoke-session,
- * list-accounts, multi-session/*, and the organization reads and
- * set-active that OrgSwitcher and useOrganization call. link-social is not
- * among them: linking an account changes the platform identity, so it needs the
- * platform session, and SDK apps send users to Kova settings instead.
- * OAuth client and consent management under /oauth2/ is platform-only too;
- * the OIDC protocol endpoints themselves stay open.
+ * An app session may read the profile, use its own app's data and sign out of
+ * its own sessions. Under /api/auth that is: get-session, sign-out (scoped to
+ * the app, lib/app-sign-out), list-accounts (read only; Yap's web and native
+ * clients list linked providers with their app token), multi-session/* (this
+ * host's own cookies), the organization reads and set-active that
+ * OrgSwitcher and useOrganization call, and the sign-in flows themselves (a
+ * stale app token rides along on every SDK request).
+ *
+ * Everything that changes the account needs a Kova session: email, password,
+ * passkeys, 2FA, linked accounts, deleting the account, ending other
+ * sessions, and profile writes (update-user; no app is known to use it, Yap
+ * included). So do reads of the user's provider tokens (get-access-token,
+ * refresh-token, account-info) and every OAuth endpoint that acts on the
+ * session (authorize, consent, continue): an app token must not sign the user
+ * in to another OAuth client. OAuth client and consent management is
+ * platform-only too. OIDC endpoints that take no session (token, userinfo,
+ * introspect, revoke, discovery) stay open; their own credentials are not
+ * session tokens, so the check below never matches them.
  */
 import { parseCookies } from "better-auth/cookies";
 import type { MiddlewareHandler } from "hono";
@@ -34,19 +44,40 @@ const ORGANIZATION_ALLOWED = new Set([
  * every session of the user, including the platform sessions' tokens.
  */
 const PLATFORM_ONLY_AUTH_PATHS = new Set([
+  // Profile writes
+  "update-user",
+  "update-session",
+  // Email and password
+  "change-email",
+  "email-otp/change-email",
+  "email-otp/request-email-change",
+  "change-password",
+  "verify-password",
+  // Deleting the account
   "delete-user",
   "delete-user/callback",
-  "change-email",
-  "change-password",
-  "unlink-account",
+  "delete-anonymous-user",
+  // Linked accounts and the provider tokens they hold
   "link-social",
+  "unlink-account",
+  "account-info",
+  "get-access-token",
+  "refresh-token",
+  // Other sessions
   "list-sessions",
+  "revoke-session",
   "revoke-sessions",
   "revoke-other-sessions",
+  "one-time-token/generate",
+  // A Kova-signed JWT for the user (jwt plugin), from the same keys as OIDC.
+  "token",
+  // Two-factor
   "two-factor/enable",
   "two-factor/disable",
   "two-factor/generate-backup-codes",
+  "two-factor/view-backup-codes",
   "two-factor/get-totp-uri",
+  // Passkeys
   "passkey/generate-register-options",
   "passkey/verify-registration",
   "passkey/list-user-passkeys",
@@ -55,15 +86,13 @@ const PLATFORM_ONLY_AUTH_PATHS = new Set([
 ]);
 
 /**
- * oauth-provider endpoints that implement the OAuth/OIDC protocol itself.
- * Everything else under /oauth2/ manages clients or consents: platform only.
+ * oauth-provider endpoints that implement the OAuth/OIDC protocol without a
+ * session. authorize, consent and continue act on the user's session, and
+ * everything else under /oauth2/ manages clients or consents: platform only.
  */
 const OAUTH2_PROTOCOL_PATHS = new Set([
-  "authorize",
   "token",
   "userinfo",
-  "consent",
-  "continue",
   "end-session",
   "endsession",
   "introspect",
