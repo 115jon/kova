@@ -77,6 +77,8 @@ export interface Application {
   device_verification_uri: string | null;
   /** Email users on sign-in from a new device or country. Some workers send 0/1. */
   sign_in_alerts?: boolean | number | null;
+  /** Run by the platform itself: users are not asked to consent. Admin-set. */
+  first_party?: boolean | number | null;
 }
 
 export interface AppStats {
@@ -113,7 +115,7 @@ export type UpdateApplicationInput = Partial<Pick<Application,
   | "from_name" | "from_email" | "support_email"
   | "smtp_host" | "smtp_port" | "smtp_user" | "smtp_secure"
   | "device_verification_uri"
->> & { sign_in_alerts?: boolean };
+>> & { sign_in_alerts?: boolean; first_party?: boolean };
 
 // ── Fetchers ───────────────────────────────────────────────────────────────────
 

@@ -84,6 +84,12 @@ export interface Application {
   // ── Sign-in alerts (migration 0032)
   /** Email users about sign-ins from a new device or country in this app. */
   sign_in_alerts: boolean;
+  // ── Consent (migration 0033)
+  /**
+   * Run by the platform itself: turning a visitor's Kova session into an app
+   * session needs no consent prompt. Only platform admins set it.
+   */
+  first_party: boolean;
 }
 
 /** DB row as stored in D1 (origins/uris are newline-delimited strings). */
@@ -131,6 +137,7 @@ export interface AppRow {
   custom_domain: string | null;
   device_verification_uri: string | null;
   sign_in_alerts?: number | null;
+  first_party?: number | null;
 }
 
 // ── Key generation ─────────────────────────────────────────────────────────────
@@ -229,6 +236,8 @@ export function rowToApp(row: AppRow): Application {
     device_verification_uri: row.device_verification_uri ?? null,
     // Absent on rows cached before migration 0032: the column default is on.
     sign_in_alerts: row.sign_in_alerts == null ? true : Boolean(row.sign_in_alerts),
+    // Absent on rows cached before migration 0033: not first-party.
+    first_party: Boolean(row.first_party),
   };
 }
 
@@ -245,7 +254,7 @@ export async function listApplications(db: D1Database): Promise<Application[]> {
               smtp_host, smtp_port, smtp_user, smtp_secure,
               stripe_customer_id, stripe_subscription_id, plan, plan_expires_at,
               suspended_at, auth_slug, custom_domain, legacy_publishable_key,
-              device_verification_uri, sign_in_alerts
+              device_verification_uri, sign_in_alerts, first_party
        FROM application ORDER BY createdAt DESC`
     )
     .all<AppRow>();
@@ -271,7 +280,7 @@ export async function getApplicationByPublishableKey(
               smtp_host, smtp_port, smtp_user, smtp_secure,
               stripe_customer_id, stripe_subscription_id, plan, plan_expires_at,
               suspended_at, auth_slug, custom_domain, legacy_publishable_key,
-              device_verification_uri, sign_in_alerts
+              device_verification_uri, sign_in_alerts, first_party
        FROM application WHERE publishable_key = ? OR legacy_publishable_key = ? LIMIT 1`
     )
     .bind(publishableKey, publishableKey)
@@ -293,7 +302,7 @@ export async function getApplicationById(
               smtp_host, smtp_port, smtp_user, smtp_secure,
               stripe_customer_id, stripe_subscription_id, plan, plan_expires_at,
               suspended_at, auth_slug, custom_domain, legacy_publishable_key,
-              device_verification_uri, sign_in_alerts
+              device_verification_uri, sign_in_alerts, first_party
        FROM application WHERE id = ? LIMIT 1`
     )
     .bind(id)
@@ -384,6 +393,7 @@ export interface UpdateApplicationInput {
   // Device sign-in — validated by the caller (validateApplicationPolicy)
   device_verification_uri?: string | null;
   sign_in_alerts?: boolean;
+  first_party?: boolean;
 }
 
 /** Thrown when the row's environment changed after the caller validated against it. */
@@ -440,6 +450,7 @@ export async function updateApplication(
   addField("custom_domain", input.custom_domain);
   addField("device_verification_uri", input.device_verification_uri);
   addField("sign_in_alerts", input.sign_in_alerts);
+  addField("first_party", input.first_party);
 
   if (input.allowed_origins !== undefined) {
     sets.push("allowed_origins = ?");

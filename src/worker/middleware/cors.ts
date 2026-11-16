@@ -411,6 +411,9 @@ export async function buildCorsHeaders(
     "Access-Control-Allow-Headers":
       "Content-Type, Authorization, X-Publishable-Key, X-Kova-Auth-SDK",
     "Access-Control-Allow-Credentials": credentials ? "true" : "false",
+    // A keyed get-session that needs the user's consent says where to get it
+    // (lib/app-consent).
+    "Access-Control-Expose-Headers": "Kova-Consent-Required",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };

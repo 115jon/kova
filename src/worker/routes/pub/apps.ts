@@ -41,6 +41,7 @@ import { logAudit } from "../../audit";
 import { createAuth } from "../../auth";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
+import { consentPageUrl, hasAppConsent } from "../../lib/app-consent";
 import { parentRevoked, resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
 import { withoutCookiesForBearer } from "../../lib/bearer-headers";
 import { deviceErrorCode } from "../../lib/device-authorization";
@@ -286,6 +287,17 @@ pubAppsRouter.post("/:pk/me", async (c) => {
   if (!meSessionId || !(await sessionMayActForApp(c.env.DB, meSessionId, app.id))) {
     return Response.json({ ok: false, reason: "no_session" });
   }
+  // A Kova session (not this app's own) tells the app who the visitor is only
+  // with their consent for the app (lib/app-consent).
+  const meAppId = await c.env.DB
+    .prepare("SELECT app_id FROM session WHERE id = ? LIMIT 1")
+    .bind(meSessionId)
+    .first<{ app_id: string | null }>()
+    .then((row) => row?.app_id ?? null)
+    .catch(() => null);
+  if (meAppId !== app.id && !(await hasAppConsent(c.env.DB, sessionData.user.id, app))) {
+    return Response.json({ ok: false, reason: "consent_required", consentUrl: consentPageUrl(c.env.AUTH_URL, pk) });
+  }
 
   const { generateId } = await import("better-auth");
   const userId = sessionData.user.id;
@@ -367,6 +379,25 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
     return Response.json({ error: "Not authenticated" }, { status: 401 });
   }
 
+  // A Kova session (not this app's own) becomes an app session only with the
+  // user's consent for the app (lib/app-consent).
+  const callerAppId = await c.env.DB
+    .prepare("SELECT app_id FROM session WHERE id = ? LIMIT 1")
+    .bind(sessionData.session.id)
+    .first<{ app_id: string | null }>()
+    .then((row) => row?.app_id ?? null)
+    .catch(() => null);
+  if (callerAppId !== app.id && !(await hasAppConsent(c.env.DB, sessionData.user.id, app))) {
+    return Response.json(
+      {
+        error: "consent_required",
+        message: "The user has not allowed this app to use their Kova account.",
+        consentUrl: consentPageUrl(c.env.AUTH_URL, pk),
+      },
+      { status: 403 },
+    );
+  }
+
   const { generateId } = await import("better-auth");
   await c.env.DB
     .prepare("INSERT OR IGNORE INTO app_user (id, app_id, user_id, role) VALUES (?, ?, ?, 'member')")
@@ -389,7 +420,7 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
   if (!appSession) {
     // Signed out from another device: a terminal answer, so the app shows
     // its sign-in instead of asking again. Signing in again lifts it.
-    if (await parentRevoked(c.env.KV, sessionData.session.id, app.id)) {
+    if (await parentRevoked(c.env, sessionData.session.id, app.id)) {
       return Response.json(
         { error: "app_session_revoked", message: "This browser was signed out of the app from another device." },
         { status: 401 },

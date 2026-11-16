@@ -42,6 +42,7 @@ export type AuditAction =
   // App-scoped (SDK) sessions
   | "app.signIn"
   | "app.signOut"
+  | "app.consentGranted"        // user allowed an app to use their Kova account (/consent)
   // Account security
   | "security.signInAlertSent"  // emailed the user about a sign-in from a new device or country
   | "security.signOutEverywhere" // user revoked every session from a sign-in alert's "This wasn't me"

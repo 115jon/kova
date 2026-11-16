@@ -23,6 +23,8 @@ import {
   trustedOidcClients,
 } from "../lib/oidc-provider";
 import { requestWithoutCookiesForBearer, withoutCookiesForBearer } from "../lib/bearer-headers";
+import { CONSENT_REQUIRED_HEADER, consentPageUrl, hasAppConsent } from "../lib/app-consent";
+import { isAppSignOutPath, signOutOfApp } from "../lib/app-sign-out";
 import { isDeviceAuthPath } from "../lib/device-host-guard";
 import { isPlatformOnlyAuthPath, rejectAppScopedSession } from "../lib/platform-session";
 import { firstPartyOrigins, withHeaders } from "../middleware/cors";
@@ -218,6 +220,15 @@ authRouter.all("/*", async (c) => {
         return withHeaders(Response.json(null), request, db, env.KV, env);
       }
 
+      // The cookie is the user's Kova session. Turning it into this app's
+      // session needs the user's consent for the app (lib/app-consent): without
+      // it, answer signed out and say where the user can give it.
+      if (row?.app_id !== app.id && !(await hasAppConsent(db, sessionData.user.id, app))) {
+        const response = await withHeaders(Response.json(null), request, db, env.KV, env);
+        response.headers.set(CONSENT_REQUIRED_HEADER, consentPageUrl(env.AUTH_URL, pk));
+        return response;
+      }
+
       const appSession = await resolveAppScopedSession(db, {
         userId: sessionData.user.id,
         appId: app.id,
@@ -229,7 +240,7 @@ authRouter.all("/*", async (c) => {
         kv: env.KV,
       });
       if (!appSession) {
-        return withHeaders(Response.json(null), request, db, env.KV);
+        return withHeaders(Response.json(null), request, db, env.KV, env);
       }
       return withHeaders(
         Response.json({
@@ -338,10 +349,20 @@ authRouter.all("/*", async (c) => {
       // no real protection.
       //
       // The correct enforcement model — used by Clerk — is a HOSTED REDIRECT
-      // FLOW: apps redirect to auth.115jon.site/sign-in?pk=...&redirect_uri=...
+      // FLOW: apps redirect to <AUTH_URL>/sign-in?pk=...&redirect_uri=...
       // Our server renders the sign-in page (always with our branding) and mints
       // a short-lived auth ticket. Since we control the hosted page's HTML,
       // branding cannot be removed. This is the planned "dynamic domains" feature.
+    }
+  }
+
+  // An app's sign-out ends that app's sessions in this browser, never the
+  // browser's Kova session (lib/app-sign-out).
+  if (req.method === "POST" && app && !isApplicationSuspended(app) && isAppSignOutPath(req.path)) {
+    const origin = req.header("Origin");
+    if (origin && origin !== new URL(req.url).origin && !firstPartyOrigins(env).has(origin) && isOriginAllowed(app, origin)) {
+      const response = await signOutOfApp(env, request, app);
+      return withHeaders(response, request, db, env.KV, env);
     }
   }
 

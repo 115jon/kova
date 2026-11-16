@@ -27,7 +27,7 @@ import {
   Copy, CreditCard, Eye, EyeOff, Globe, ImageIcon,
   BellRing, Key, Layers, Lock,
   Mail, Palette, RefreshCw, Rocket, Search, Settings,
-  ShieldAlert, ShieldOff, SlidersHorizontal,
+  ShieldAlert, ShieldCheck, ShieldOff, SlidersHorizontal,
   Trash2, TrendingUp, Users, X
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -1034,6 +1034,60 @@ function SignInAlertsCard({ app }: { app: Application }) {
   );
 }
 
+// ── First-party ──────────────────────────────────────────────────────────────
+
+// A first-party app signs in visitors who are already signed in to Kova
+// without asking them. Every other app asks once, on Kova's consent page.
+function FirstPartyCard({ app }: { app: Application }) {
+  const update = useUpdateApplication();
+  const saved = Boolean(app.first_party);
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [status, setStatus] = useState("");
+  const [err, setErr] = useState("");
+  const checked = pending ?? saved;
+
+  const toggle = async () => {
+    const next = !checked;
+    setPending(next); setErr(""); setStatus("");
+    try {
+      await update.mutateAsync({ id: app.id, first_party: next });
+      setStatus(next ? "First-party on." : "First-party off.");
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Couldn't save first-party");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <section className="card card-flush" aria-labelledby="settings-first-party">
+      <div className="panel-header"><h2 className="panel-title" id="settings-first-party"><ShieldCheck /> Account access</h2></div>
+      <div className="list-row">
+        <div className="list-row-main">
+          <p className="list-row-title" id="settings-first-party-label">First-party app</p>
+          <p className="text-sm text-secondary" id="settings-first-party-hint">
+            Signs in people who are already signed in to Kova without asking. Turn on only for apps you run. Other apps ask each user once.
+          </p>
+        </div>
+        <div className="list-row-actions">
+          <button
+            type="button"
+            role="switch"
+            className="switch"
+            aria-checked={checked}
+            aria-labelledby="settings-first-party-label"
+            aria-describedby="settings-first-party-hint"
+            disabled={update.isPending}
+            onClick={() => void toggle()}
+          />
+        </div>
+      </div>
+      <p className="sr-only" role="status" aria-live="polite">{status}</p>
+      {err && <div className="panel-body" style={{ paddingTop: 0 }}><ErrBanner msg={err} /></div>}
+    </section>
+  );
+}
+
 // ── Settings Tab ──────────────────────────────────────────────────────────────
 
 function SettingsTab({ app }: { app: Application }) {
@@ -1135,6 +1189,7 @@ function SettingsTab({ app }: { app: Application }) {
       </form>
 
       <SignInAlertsCard app={app} />
+      <FirstPartyCard app={app} />
 
       {/* Secret key */}
       <section className="card card-flush" aria-labelledby="settings-secret">

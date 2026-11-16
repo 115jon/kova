@@ -49,7 +49,8 @@ import type { Context } from "hono";
 import type { KVNamespace } from "@cloudflare/workers-types";
 import { getApplicationById, getApplicationByPublishableKey, isRedirectUriAllowed } from "../applications";
 import { createAuth } from "../auth";
-import { insertAppScopedSession } from "../lib/app-session";
+import { consentPageUrl, hasAppConsent } from "../lib/app-consent";
+import { clearParentRevoked, insertAppScopedSession } from "../lib/app-session";
 import { createAuthTicket, createSessionTransferCode } from "../lib/auth-ticket";
 import { escapeHtml, jsonForHtmlScript } from "../lib/html";
 import { isSafeHostedReturnPath } from "../lib/device-code";
@@ -320,6 +321,18 @@ export async function handleOAuthBounce(
     return Response.redirect(`https://${subdomainHost}/sign-in`, 302);
   }
 
+  // The ticket hands this browser's Kova session to the app's hosted host, so
+  // it needs the user's consent for the app like the SDK bounce does.
+  if (!(await hasAppConsent(c.env.DB, session.user.id, app))) {
+    if (c.req.query("kova_consent") === "denied") {
+      return c.html(
+        `<p style="font-family:monospace;color:#f87171;padding:32px">You didn't allow ${escapeHtml(app.display_name || app.name)} to use your Kova account. You can close this page.</p>`,
+        403
+      );
+    }
+    return Response.redirect(consentPageUrl(c.env.AUTH_URL, app.publishable_key, c.req.url), 302);
+  }
+
   // Issue a short-lived ticket the subdomain will exchange for its own session
   const ticket = await createAuthTicket(c.env.KV, {
     userId: session.user.id,
@@ -425,6 +438,16 @@ async function handleSdkBounce(
     return failTo("ALREADY_USED");
   }
 
+  // Handing the browser's Kova session to the app needs the user's consent
+  // for it (lib/app-consent), even right after a sign-in: an app can start a
+  // provider round trip, or catch a browser that just signed in elsewhere,
+  // without the user ever choosing this app. Kova's consent page asks once
+  // and comes back here.
+  if (!(await hasAppConsent(c.env.DB, session.user.id, app))) {
+    if (c.req.query("kova_consent") === "denied") return failTo("CONSENT_DENIED");
+    return Response.redirect(consentPageUrl(c.env.AUTH_URL, pk, c.req.url), 302);
+  }
+
   // Extract the raw session token.
   // Better Auth's session object has `session.token` — the raw value stored as cookie.
   // We cast via unknown because the Better Auth types don't expose `token` on the
@@ -486,6 +509,14 @@ async function handleSdkBounce(
     if (listRes?.ok) {
       const deviceSessions = (await listRes.json()) as DeviceSessionEntry[];
       const prevToken = pickSessionToRestore(deviceSessions, session.session.id);
+
+      // The user just signed in to the app again in this browser: the session
+      // being restored, if it is theirs, may mint for the app again too.
+      const restored = deviceSessions.find((entry) => entry.session["token"] === prevToken);
+      const restoredUser = (restored as { user?: { id?: unknown } } | undefined)?.user?.id;
+      if (prevToken && restoredUser === session.user.id && typeof restored?.session["id"] === "string") {
+        await clearParentRevoked({ DB: c.env.DB, KV: c.env.KV }, restored.session["id"], app.id);
+      }
 
       if (prevToken) {
         // 2. Call Better Auth's multi-session/set-active endpoint via auth.handler()

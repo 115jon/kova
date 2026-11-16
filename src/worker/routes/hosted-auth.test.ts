@@ -82,15 +82,15 @@ function app(redirectUris: string[]): Application {
     auth_slug: "mira",
     custom_domain: null,
     legacy_publishable_key: null,
-    device_verification_uri: null, sign_in_alerts: true,
+    device_verification_uri: null, sign_in_alerts: true, first_party: false,
   };
 }
 
 function request(redirectUri: string, state: string, origin?: string): Request {
-  return new Request("https://mira.auth.115jon.site/api/hosted/create-ticket", {
+  return new Request("https://mira.auth.115jon.com/api/hosted/create-ticket", {
     method: "POST",
     headers: {
-      host: "mira.auth.115jon.site",
+      host: "mira.auth.115jon.com",
       "content-type": "application/json",
       ...(origin ? { origin } : {}),
     },

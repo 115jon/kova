@@ -566,6 +566,20 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 ipAddress?: string | null;
                 userAgent?: string | null;
               }, context: HookContext) => {
+                // A session made on a hosted sign-in host ({slug}.auth…, or an
+                // app's custom domain) is that app's session, never a Kova
+                // session: its cookie lives on a host the app is tied to, so it
+                // must not carry platform reach (lib/platform-session). The
+                // hosted router names the app on the request (setAppId).
+                if (baseURLOverride && req) {
+                  const hostedAppId = getAppId(req);
+                  if (hostedAppId) {
+                    await env.DB
+                      .prepare("UPDATE session SET app_id = ? WHERE id = ? AND (app_id IS NULL OR app_id = '')")
+                      .bind(hostedAppId, session.id)
+                      .run();
+                  }
+                }
                 // The session object only carries userId — look up name+email to
                 // populate the actor columns so the audit log shows a real name.
                 const user = await userSummary(session.userId);

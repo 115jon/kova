@@ -77,19 +77,25 @@ export function createHarness(options: { env?: Partial<Env>; beforeMigration?: R
       );
       return { id, updatedAt: now };
     },
-    createApp(fields: { id?: string; name?: string; publishableKey?: string; authSlug?: string | null; allowedOrigins?: string[]; suspended?: boolean } = {}) {
+    /**
+     * `firstParty` defaults to true: most tests are not about consent. Pass
+     * false for an app that needs the user's consent (lib/app-consent).
+     */
+    createApp(fields: { id?: string; name?: string; publishableKey?: string; authSlug?: string | null; allowedOrigins?: string[]; redirectUris?: string[]; suspended?: boolean; firstParty?: boolean } = {}) {
       const id = fields.id ?? `app_${crypto.randomUUID().slice(0, 8)}`;
       const publishableKey = fields.publishableKey ?? `pk_dev_${crypto.randomUUID().replace(/-/g, "")}`;
       sqlite.prepare(
-        `INSERT INTO application (id, name, publishable_key, secret_key_hash, allowed_origins, redirect_uris, auth_slug, suspended_at)
-         VALUES (?, ?, ?, 'unused', ?, '', ?, ?)`,
+        `INSERT INTO application (id, name, publishable_key, secret_key_hash, allowed_origins, redirect_uris, auth_slug, suspended_at, first_party)
+         VALUES (?, ?, ?, 'unused', ?, ?, ?, ?, ?)`,
       ).run(
         id,
         fields.name ?? "Ralph Meet",
         publishableKey,
         (fields.allowedOrigins ?? []).join(String.fromCharCode(10)),
+        (fields.redirectUris ?? []).join(String.fromCharCode(10)),
         fields.authSlug === undefined ? `slug-${id.slice(4)}` : fields.authSlug,
         fields.suspended ? Date.now() : null,
+        fields.firstParty === false ? 0 : 1,
       );
       return { id, publishableKey, authSlug: fields.authSlug === undefined ? `slug-${id.slice(4)}` : fields.authSlug };
     },

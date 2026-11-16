@@ -138,7 +138,7 @@ describe("account API", () => {
     expect(sessionIds(user.id)).toEqual([appSession.id, browser.id].sort());
     expect(await h.kv.get(phone.token)).toBeNull();
     // That browser's Kova cookie cannot quietly mint the phone a new app session.
-    expect(await parentRevoked(h.kv, browser.id, app.id)).toBe(true);
+    expect(await parentRevoked(h.env, browser.id, app.id)).toBe(true);
     const row = h.sqlite.prepare("SELECT actor, targetId, appId, metadata FROM audit_log WHERE action = 'session.revoked'").get() as { actor: string; targetId: string; appId: string; metadata: string };
     expect(row).toMatchObject({ actor: user.id, targetId: phone.id, appId: app.id });
     expect(JSON.parse(row.metadata)).toMatchObject({ by: "user" });

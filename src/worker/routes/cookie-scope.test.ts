@@ -137,10 +137,11 @@ describe("session cookie scope", () => {
       expect(response.status).toBe(401);
     });
 
-    it("can sign the browser out with its key", async () => {
+    it("signs the browser out of the app only, never out of Kova, with its key", async () => {
       const response = await jsonPost("/api/auth/sign-out", {}, { origin: WEB, "x-publishable-key": app.publishableKey });
       expect(response.status).toBe(200);
-      expect(sessionCount()).toBe(0);
+      expect(await response.json()).toEqual({ success: true });
+      expect(sessionCount()).toBe(1);
     });
 
     it("cannot sign the browser out without its key", async () => {

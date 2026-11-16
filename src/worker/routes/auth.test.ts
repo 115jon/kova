@@ -151,6 +151,10 @@ describe("app-scoped sessions on Better Auth endpoints", () => {
     "/api/auth/change-password",
     "/api/auth/list-sessions",
     "/api/auth/link-social",
+    "/api/auth/update-user",
+    "/api/auth/revoke-session",
+    "/api/auth/get-access-token",
+    "/api/auth/oauth2/authorize",
   ])("refuses %s", async (path) => {
     authHandler.mockClear();
     const response = await call(path, db, { authorization: "Bearer app-token" });
@@ -160,7 +164,6 @@ describe("app-scoped sessions on Better Auth endpoints", () => {
   });
 
   it.each([
-    "/api/auth/update-user",
     "/api/auth/sign-out",
     "/api/auth/organization/list",
     "/api/auth/list-accounts",

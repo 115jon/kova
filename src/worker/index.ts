@@ -13,11 +13,12 @@
 //   /api/pub/apps/*             → Public app metadata (appearance, plan)
 //   /api/webhooks/*             → Webhook endpoints
 //   /api/security/not-me        → "This wasn't me" from a sign-in alert email
+//   /api/consent/*              → The hosted consent page's API (app use of the Kova account)
 //   /api/device-challenges/*    → Bootstrap machine approval challenges
 //   /api/avatar/*               → Legacy avatar redirect
 //   /health                     → Health check
 //   /.well-known/*              → OIDC discovery alias → /api/auth/.well-known/*
-//   {slug}.auth.115jon.site/*   → Hosted auth subdomain (per-app isolated sign-in)
+//   {slug}.<auth host>/*        → Hosted auth subdomain (per-app isolated sign-in)
 //   AUTH_ALT_URLS hosts         → same routes, with AUTH_URL set to that host (lib/auth-hosts)
 //   Dashboard documents/assets   → TanStack Start server entry
 //
@@ -44,6 +45,7 @@ import { adminRouter } from "./routes/admin";
 import { appsRouter } from "./routes/apps";
 import { appUsersRouter } from "./routes/apps/users";
 import { authRouter } from "./routes/auth";
+import { consentRouter } from "./routes/consent";
 import { hostedAuthRouter } from "./routes/hosted-auth";
 import { handleOAuthBounce, handleOAuthStart } from "./routes/oauth-bounce";
 import { orgRouter } from "./routes/org";
@@ -163,6 +165,13 @@ app.use("/api/webhooks/*", platformSessionOnly);
 app.use("/api/device-challenges/:id/approve", platformSessionOnly);
 app.use("/api/device-challenges/:id/deny", platformSessionOnly);
 app.use("/api/user/set-initial-password", platformSessionOnly);
+// App sessions read the profile; changing it needs a Kova session.
+app.use("/api/user/*", async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  return platformSessionOnly(c, next);
+});
+// Consent is the user's to give, on Kova's own page (routes/consent.ts).
+app.use("/api/consent/*", platformSessionOnly);
 
 // ── Route modules ─────────────────────────────────────────────────────────────
 app.route("/api/auth", authRouter);
@@ -175,6 +184,7 @@ app.route("/api/pub/apps", pubAppsRouter);
 app.route("/api/webhooks", webhooksRouter);
 app.route("/api/device-challenges", deviceChallengesRouter);
 app.route("/api/security", securityRouter);
+app.route("/api/consent", consentRouter);
 
 // ── Central OAuth bounce ──────────────────────────────────────────────────────
 // After a social sign-in on the main auth domain, Better Auth redirects here.
@@ -259,7 +269,7 @@ export function createWorker(
         return assetFetch(request, env, ctx);
       }
 
-      return startFetch(request, env, ctx);
+      return Promise.resolve(startFetch(request, env, ctx)).then(withoutFraming);
     },
     queue: handleQueueBatch,
     scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -268,13 +278,36 @@ export function createWorker(
   };
 }
 
-/** Daily cron (wrangler.toml [triggers]): audit log retention. */
+/**
+ * Kova's own pages are never framed: the consent page, settings and the
+ * dashboard act on the signed-in session, so a framing site could trick a
+ * click (the session cookie is SameSite=None).
+ */
+export function withoutFraming(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Frame-Options", "DENY");
+  const csp = headers.get("Content-Security-Policy");
+  if (!csp) headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  else if (!/frame-ancestors/i.test(csp)) headers.set("Content-Security-Policy", `${csp}; frame-ancestors 'none'`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** Daily cron (wrangler.toml [triggers]): audit log retention, stale app sign-out marks. */
 export async function runScheduledMaintenance(env: Pick<Env, "DB">): Promise<void> {
   try {
     const result = await purgeExpiredAuditLogs(env.DB);
     console.log(`[kova-auth] audit retention: deleted ${result.deleted} rows older than ${new Date(result.cutoff).toISOString()} in ${result.batches} batch(es)${result.complete ? "" : "; more remain for the next run"}`);
   } catch (error) {
     console.error("[kova-auth] audit retention failed", error);
+  }
+  try {
+    // App sign-out marks outlive no session they could still protect.
+    await env.DB
+      .prepare("DELETE FROM app_signout_mark WHERE created_at < ?")
+      .bind(Date.now() - SESSION_EXPIRES_IN_SECONDS * 1000)
+      .run();
+  } catch (error) {
+    console.error("[kova-auth] app sign-out mark cleanup failed", error);
   }
 }
 
