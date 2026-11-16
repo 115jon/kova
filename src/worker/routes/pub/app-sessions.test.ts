@@ -114,7 +114,10 @@ describe("app sessions API", () => {
 
     expect(await (await revoke(phone.token, { sessionId: minted.id })).json()).toEqual({ revoked: 1 });
 
-    expect((await mint()).status).toBe(401);
+    const refused = await mint();
+    expect(refused.status).toBe(401);
+    // A terminal answer the app shows as signed out from another device.
+    expect(await refused.json()).toMatchObject({ error: "app_session_revoked" });
     // Another app in the same browser is untouched (sign-out is per app).
     const elsewhere = await h.fetch(`/api/pub/apps/${otherApp.publishableKey}/session-token`, {
       method: "POST",

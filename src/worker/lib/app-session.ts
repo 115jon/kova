@@ -134,7 +134,8 @@ export async function markParentsRevoked(
   }));
 }
 
-async function parentRevoked(kv: Pick<Env["KV"], "get">, parentSessionId: string, appId: string): Promise<boolean> {
+/** True while `parentSessionId`'s session for the app stays signed out (markParentsRevoked). */
+export async function parentRevoked(kv: Pick<Env["KV"], "get">, parentSessionId: string, appId: string): Promise<boolean> {
   // Fails open: a KV outage must not sign every browser out of every app.
   try {
     return (await kv.get(revokedParentKey(parentSessionId, appId))) !== null;

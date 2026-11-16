@@ -41,7 +41,7 @@ import { logAudit } from "../../audit";
 import { createAuth } from "../../auth";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
-import { resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
+import { parentRevoked, resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
 import { withoutCookiesForBearer } from "../../lib/bearer-headers";
 import { deviceErrorCode } from "../../lib/device-authorization";
 import { DEVICE_CODE_INTERVAL_SECONDS, formatUserCode, hostedVerificationUri } from "../../lib/device-code";
@@ -389,7 +389,17 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
     via: "session_token",
     kv: c.env.KV,
   });
-  if (!appSession) return Response.json({ error: "Not authenticated" }, { status: 401 });
+  if (!appSession) {
+    // Signed out from another device: a terminal answer, so the app shows
+    // its sign-in instead of asking again. Signing in again lifts it.
+    if (await parentRevoked(c.env.KV, sessionData.session.id, app.id)) {
+      return Response.json(
+        { error: "app_session_revoked", message: "This browser was signed out of the app from another device." },
+        { status: 401 },
+      );
+    }
+    return Response.json({ error: "Not authenticated" }, { status: 401 });
+  }
 
   return Response.json({ sessionToken: appSession.token });
 });
