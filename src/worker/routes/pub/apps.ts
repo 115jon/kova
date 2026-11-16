@@ -23,6 +23,11 @@
  *     → The signed-in user's own activity and sessions (routes/account.ts),
  *       with the app bearer token or cookie.
  *
+ *   GET /api/pub/apps/:publishableKey/sessions
+ *   POST /api/pub/apps/:publishableKey/sessions/revoke
+ *     → The caller's sessions of this app only, with this app's own session
+ *       (./app-sessions.ts).
+ *
  *   GET /api/pub/apps/:publishableKey/plan
  *     → Returns plan name + allowed features for operator-side feature gating.
  *     → Requires X-Secret-Key header matching the application's secret key.
@@ -44,6 +49,7 @@ import { consumeRateLimit, requestIp } from "../../lib/rate-limit";
 import { hostedProviders } from "../../lib/hosted-providers";
 import { jsonForHtmlScript } from "../../lib/html";
 import { createAccountRouter } from "../account";
+import { handleListAppSessions, handleRevokeAppSessions } from "./app-sessions";
 import { approveDeviceRequest, denyDeviceRequest, lookupDeviceRequest, releaseDeviceRequest } from "./device-approval";
 
 const pubAppsRouter = new Hono<{ Bindings: Env }>();
@@ -331,6 +337,11 @@ pubAppsRouter.route("/:pk/account", createAccountRouter<{ Bindings: Env }>(async
   }
   return { userId: sessionData.user.id, sessionId };
 }));
+
+// ── /:pk/sessions — the caller's sessions of this app (./app-sessions.ts) ───
+
+pubAppsRouter.get("/:pk/sessions", handleListAppSessions);
+pubAppsRouter.post("/:pk/sessions/revoke", handleRevokeAppSessions);
 
 // ── POST /:pk/session-token — mint bearer bootstrap for an existing session ──
 //
