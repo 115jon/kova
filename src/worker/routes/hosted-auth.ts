@@ -37,6 +37,7 @@ import type { KVNamespace } from "@cloudflare/workers-types";
 import { type Application, isRedirectUriAllowed, validateSecretKey } from "../applications";
 import { createAuth } from "../auth";
 import { rejectDisallowedOrigin } from "../lib/app-origin";
+import { isSessionListingPath, withoutListedTokens } from "../lib/token-scope";
 import { APP_SESSION_TTL_MS, insertAppScopedSession, sessionMayActForApp } from "../lib/app-session";
 import { createAuthTicket, createSessionTransferCode, exchangeAuthTicket } from "../lib/auth-ticket";
 import { HOSTED_ACCOUNT_PATH, isSafeHostedReturnPath } from "../lib/device-code";
@@ -356,7 +357,9 @@ hostedAuthRouter.all("/api/auth/*", async (c) => {
     c.req.raw,
     subdomainUrl
   );
-  return auth.handler(c.req.raw);
+  const response = await auth.handler(c.req.raw);
+  // Listings never carry session tokens (lib/token-scope).
+  return isSessionListingPath(c.req.path) ? withoutListedTokens(response) : response;
 });
 
 // ── POST /api/hosted/create-ticket ────────────────────────────────────────────

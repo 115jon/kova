@@ -25,7 +25,8 @@ import {
 import { requestWithoutCookiesForBearer, withoutCookiesForBearer } from "../lib/bearer-headers";
 import { isDeviceAuthPath } from "../lib/device-host-guard";
 import { isPlatformOnlyAuthPath, rejectAppScopedSession } from "../lib/platform-session";
-import { withHeaders } from "../middleware/cors";
+import { firstPartyOrigins, withHeaders } from "../middleware/cors";
+import { isSessionListingPath, withAppScopedTokens, withoutListedTokens } from "../lib/token-scope";
 import { withWallpaper } from "./user-wallpaper";
 
 const authRouter = new Hono<{ Bindings: Env }>();
@@ -242,7 +243,12 @@ authRouter.all("/*", async (c) => {
       );
     }
 
-    const dashboardSession = dashboardCanUseCookieSession(row?.app_id) ? sessionData : null;
+    // No key: only Kova's own pages (or a caller with no Origin, i.e. not a
+    // browser fetch) get the platform session, whose token signs in as the user
+    // everywhere. Apps send their key and get their own session above.
+    const callerOrigin = req.header("Origin");
+    const firstPartyCaller = !callerOrigin || firstPartyOrigins(env).has(callerOrigin);
+    const dashboardSession = firstPartyCaller && dashboardCanUseCookieSession(row?.app_id) ? sessionData : null;
     const body = dashboardSession?.user
       ? { ...dashboardSession, user: await withWallpaper(db, dashboardSession.user) }
       : dashboardSession;
@@ -381,7 +387,16 @@ authRouter.all("/*", async (c) => {
   // the CORS access-control and security (X-Frame-Options, etc.) headers are
   // added on top. Without this, cross-origin clients receive a CORS failure
   // on every 429, preventing the JS from reading Retry-After.
-  return withHeaders(await auth.handler(authRequest), request, db, env.KV, env);
+  let response = await auth.handler(authRequest);
+  if (isSessionListingPath(req.path)) response = await withoutListedTokens(response);
+  // Another origin reading this (an SDK app signing in with its key) gets its
+  // app's own session token, never the platform one (lib/token-scope).
+  const origin = req.header("Origin");
+  if (origin && origin !== new URL(req.url).origin && !firstPartyOrigins(env).has(origin)) {
+    const scopedApp = app && !isApplicationSuspended(app) && isOriginAllowed(app, origin) ? app : null;
+    response = await withAppScopedTokens(response, { db, kv: env.KV, app: scopedApp, request });
+  }
+  return withHeaders(response, request, db, env.KV, env);
 });
 
 export { authRouter };
