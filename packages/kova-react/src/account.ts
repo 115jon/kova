@@ -51,7 +51,7 @@ export interface AccountActivityPage {
 
 export interface AccountSession {
   id: string;
-  /** Null for a session on Kova itself rather than an app. */
+  /** This app's name. The API lists only this app's sessions; null is kept for older servers. */
   appName: string | null;
   /** True for the session making this request. */
   current: boolean;
@@ -116,7 +116,7 @@ async function request<T>(
   return body as T;
 }
 
-/** One page of the user's recent activity, newest first. */
+/** One page of the user's recent activity in this app, newest first. */
 export async function getAccountActivity(
   options: AccountRequestOptions,
   page: { before?: string | null; limit?: number } = {},
@@ -129,7 +129,7 @@ export async function getAccountActivity(
   return { events: body.events ?? [], nextCursor: body.nextCursor ?? null };
 }
 
-/** The user's active sessions across Kova and its apps. */
+/** The user's active sessions of this app. Other apps and Kova itself are never listed. */
 export async function getAccountSessions(options: AccountRequestOptions): Promise<AccountSession[]> {
   const body = await request<{ sessions?: AccountSession[] }>(options, "/sessions");
   return body.sessions ?? [];
