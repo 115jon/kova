@@ -107,6 +107,14 @@ describe("requestSessionTokens", () => {
     expect(requestSessionTokens(new Headers({ authorization: "Bearer enc%6Fded.sig" }))).toContain("encoded");
   });
 
+  it("reads every copy of a session cookie sent more than once", () => {
+    const tokens = requestSessionTokens(new Headers({
+      cookie: "__Secure-better-auth.session_token=first.sig; __Secure-better-auth.session_token=second.sig",
+    }));
+    expect(tokens).toContain("first");
+    expect(tokens).toContain("second");
+  });
+
   it("ignores cookies that are not the session cookie", () => {
     expect(requestSessionTokens(new Headers({ cookie: "other.session_token=x; session_token=y" }))).toEqual([]);
   });

@@ -97,6 +97,10 @@ export function isPlatformOnlyAuthPath(pathname: string): boolean {
  * session cookie. Cookies go through Better Auth's own parser and the bearer is
  * read both literally and decoded, so this cannot disagree with what the
  * handlers later accept. Extra candidates only widen what gets refused.
+ *
+ * A session cookie sent more than once counts every copy: Better Auth's
+ * parser keeps the last one and the handler's keeps the first, so a request
+ * could otherwise be checked on one token and served on another.
  */
 export function requestSessionTokens(headers: Headers): string[] {
   const tokens = new Set<string>();
@@ -119,10 +123,23 @@ export function requestSessionTokens(headers: Headers): string[] {
       // Not percent-encoded.
     }
   }
-  const cookies = parseCookies(headers.get("cookie") ?? "");
+  const header = headers.get("cookie") ?? "";
+  const cookies = parseCookies(header);
   for (const name of SESSION_COOKIE_NAMES) {
     const value = cookies.get(name);
     if (value) add(value);
+  }
+  for (const part of header.split(";")) {
+    const at = part.indexOf("=");
+    if (at < 0 || !SESSION_COOKIE_NAMES.has(part.slice(0, at).trim())) continue;
+    const value = part.slice(at + 1).trim().replace(/^"(.*)"$/, "$1");
+    if (!value) continue;
+    add(value);
+    try {
+      add(decodeURIComponent(value));
+    } catch {
+      // Not percent-encoded.
+    }
   }
   return [...tokens];
 }
