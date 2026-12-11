@@ -4,6 +4,7 @@ import {
   type Application,
   ApplicationConflictError,
   createApplication,
+  forgetCachedApplications,
   getApplicationById,
   listApplications,
   parseBrandingFields,
@@ -341,6 +342,7 @@ appsRouter.post("/:id/suspend", async (c) => {
   const app = await getApplicationById(c.env.DB, id);
   if (!app) return Response.json({ error: "Not found" }, { status: 404 });
 
+  forgetCachedApplications(c.env.DB);
   await c.env.DB
     .prepare("UPDATE application SET suspended_at = ?, updatedAt = ? WHERE id = ?")
     .bind(Date.now(), Date.now(), id)
@@ -362,6 +364,7 @@ appsRouter.post("/:id/unsuspend", async (c) => {
   const app = await getApplicationById(c.env.DB, id);
   if (!app) return Response.json({ error: "Not found" }, { status: 404 });
 
+  forgetCachedApplications(c.env.DB);
   await c.env.DB
     .prepare("UPDATE application SET suspended_at = NULL, updatedAt = ? WHERE id = ?")
     .bind(Date.now(), id)
@@ -634,6 +637,7 @@ appsRouter.post("/:id/billing/checkout", async (c) => {
     if (!custRes.ok) return Response.json({ error: "Failed to create Stripe customer" }, { status: 502 });
     const cust = await custRes.json<{ id: string }>();
     customerId = cust.id;
+    forgetCachedApplications(c.env.DB);
     await c.env.DB
       .prepare("UPDATE application SET stripe_customer_id = ?, updatedAt = ? WHERE id = ?")
       .bind(customerId, Date.now(), id)
@@ -723,6 +727,7 @@ appsRouter.post("/billing/webhook", async (c) => {
           : priceId === c.env.STRIPE_PRICE_ENTERPRISE ? "enterprise"
             : "free";
 
+      forgetCachedApplications(c.env.DB);
       await c.env.DB.prepare(
         `UPDATE application SET plan = ?, stripe_subscription_id = ?, plan_expires_at = ?, updatedAt = ? WHERE id = ?`
       ).bind(plan, sub["id"] as string, (sub["current_period_end"] as number) * 1000, Date.now(), appId).run();
@@ -738,6 +743,7 @@ appsRouter.post("/billing/webhook", async (c) => {
     const sub = event.data.object;
     const appId = (sub["metadata"] as Record<string, string>)?.["app_id"];
     if (appId) {
+      forgetCachedApplications(c.env.DB);
       await c.env.DB.prepare(
         `UPDATE application SET plan = 'free', stripe_subscription_id = NULL, plan_expires_at = NULL, updatedAt = ? WHERE id = ?`
       ).bind(Date.now(), appId).run();

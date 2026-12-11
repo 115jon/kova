@@ -35,6 +35,7 @@
  */
 
 import { Hono } from "hono";
+import { forgetCachedSessions } from "../../lib/session-read";
 import type { KVNamespace } from "@cloudflare/workers-types";
 import { deviceVerificationUris, getApplicationByPublishableKey, isRedirectUriAllowed, publishableKeysOf } from "../../applications";
 import { logAudit } from "../../audit";
@@ -491,6 +492,7 @@ async function revokeAppSession(db: D1Database, appId: string, token: string, re
     .bind(token, appId)
     .run()
     .catch(() => null);
+  forgetCachedSessions(db, { token });
   if (!row || !deleted?.meta?.changes) return;
 
   try {

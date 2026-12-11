@@ -10,14 +10,15 @@ import { memoryD1, migrationSql } from "../../test-support/d1";
 const HOUR = 60 * 60 * 1000;
 
 const getSession = vi.fn(async (input: { headers: Headers }) => {
-  const id = /kova_test_session=([\w-]+)/.exec(input.headers.get("cookie") ?? "")?.[1];
+  const id = /better-auth.session_token=([\w-]+)/.exec(input.headers.get("cookie") ?? "")?.[1];
   const row = id ? sessions.get(id) : undefined;
   return row ? { user: { id: row.userId }, session: { id, token: `cookie_${id}` } } : null;
 });
-vi.mock("../../auth", () => ({ createAuth: () => ({ api: { getSession } }) }));
+vi.mock("../../auth", () => ({ createAuth: () => ({ api: { getSession } }), sessionReader: () => ({ api: { getSession } }) }));
 vi.mock("../../applications", async (original) => ({
   ...await original<typeof import("../../applications")>(),
   getApplicationByPublishableKey: async (_db: unknown, pk: string) => (pk === "pk_test" ? application : null),
+  getApplicationByPublishableKeyCached: async (_db: unknown, pk: string) => (pk === "pk_test" ? application : null),
 }));
 
 const application: Application = {
@@ -40,7 +41,7 @@ function seeded() {
   sessions = new Map();
   const { sqlite, db } = memoryD1((sqlite) => {
     sqlite.exec("CREATE TABLE application (id TEXT PRIMARY KEY)");
-    for (const name of ["0000_init.sql", "0003_add_two_factor.sql", "0005_add_organizations.sql", "0007_add_plugins.sql", "0016_session_app_tracking.sql", "0030_session_parent.sql"]) {
+    for (const name of ["0000_init.sql", "0003_add_two_factor.sql", "0005_add_organizations.sql", "0007_add_plugins.sql", "0016_session_app_tracking.sql", "0022_user_wallpapers.sql", "0030_session_parent.sql"]) {
       sqlite.exec(migrationSql(name));
     }
     sqlite.exec("INSERT INTO application (id) VALUES ('app_1'), ('app_2')");
@@ -65,7 +66,7 @@ async function sessionToken({ env }: Env0, browserId: string) {
   const { pubAppsRouter } = await import("./apps");
   return pubAppsRouter.request("/pk_test/session-token", {
     method: "POST",
-    headers: { cookie: `kova_test_session=${browserId}`, Origin: "https://meet.example" },
+    headers: { cookie: `better-auth.session_token=${browserId}`, Origin: "https://meet.example" },
   }, env);
 }
 
@@ -98,7 +99,8 @@ beforeEach(() => {
 });
 
 describe("POST /:pk/session-token is per browser", () => {
-  it("gives two browsers of the same user different app tokens", async () => {
+  // The first test pays for importing the routes, seconds under a full parallel run.
+  it("gives two browsers of the same user different app tokens", { timeout: 20_000 }, async () => {
     const db = seeded();
     const chromeA = db.browser("chrome_machine_a");
     const chromeB = db.browser("chrome_machine_b");
@@ -224,7 +226,7 @@ describe("GET /api/auth/get-session with a publishable key and a cookie", () => 
   async function getAppSession({ env }: Env0, browserId: string) {
     const { authRouter } = await import("../auth");
     const response = await authRouter.request("https://auth.example/api/auth/get-session", {
-      headers: { cookie: `kova_test_session=${browserId}`, "X-Publishable-Key": "pk_test" },
+      headers: { cookie: `better-auth.session_token=${browserId}`, "X-Publishable-Key": "pk_test" },
     }, env);
     expect(response.status).toBe(200);
     return (await response.json()) as { session: { token: string; parent_session_id?: unknown } } | null;

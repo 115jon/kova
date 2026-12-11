@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { KVNamespace } from "@cloudflare/workers-types";
-import { getApplicationByPublishableKey, isApplicationSuspended, isDesktopShellOrigin, isOriginAllowed, isRedirectUriAllowed } from "../applications";
-import { createAuth } from "../auth";
+import { getApplicationByPublishableKeyCached, isApplicationSuspended, isDesktopShellOrigin, isOriginAllowed, isRedirectUriAllowed } from "../applications";
+import { createAuth, sessionReader } from "../auth";
 import {
   buildOidcContinueLocation,
   OIDC_ACCOUNT_SELECTED_PARAM,
@@ -9,13 +9,13 @@ import {
 } from "../lib/oidc-account-picker";
 import {
   dashboardCanUseCookieSession,
-  isSessionUnexpired,
   resolveAppScopedSession,
   sdkCookieProvesIdentity,
   slideSessionExpiry,
   slidingRefreshValues,
 } from "../lib/app-session";
 import { inBackground } from "../lib/background";
+import { hasSessionCredential, noteSlidSession, readAppBearerSession } from "../lib/session-read";
 import {
   ensureTrustedOidcClients,
   legacyAuthorizeUrl,
@@ -40,11 +40,6 @@ function bounceDestination(bounceUrl: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** D1 returns SQLite integers where Better Auth's own session response has booleans. */
-function sqliteBool(value: unknown): boolean {
-  return value === true || value === 1 || value === "1" || value === "true";
 }
 
 // -- Auth routes -- with per-app enforcement when X-Publishable-Key is set --
@@ -90,7 +85,7 @@ authRouter.all("/*", async (c) => {
   }
 
   const pk = req.header("X-Publishable-Key");
-  const app = pk ? await getApplicationByPublishableKey(db, pk).catch(() => null) : null;
+  const app = pk ? await getApplicationByPublishableKeyCached(db, pk).catch(() => null) : null;
   const isAuthServerOrigin = (origin: string) => {
     if (!origin) return false;
     try {
@@ -120,59 +115,29 @@ authRouter.all("/*", async (c) => {
         );
       }
 
-      const sessionRow = await db
-        .prepare(
-          `SELECT id, userId, token, expiresAt, createdAt, updatedAt, ipAddress, userAgent, activeOrganizationId, app_id
-           FROM session
-           WHERE token = ? AND app_id = ?
-           LIMIT 1`
-        )
-        .bind(bearerToken, app.id)
-        .first<Record<string, unknown>>()
-        .catch(() => null);
-
-      if (!sessionRow?.["userId"] || !isSessionUnexpired(sessionRow["expiresAt"])) {
-        return withHeaders(Response.json(null), request, db, env.KV, env);
-      }
-
-      const userRow = await db
-        .prepare("SELECT id, name, email, emailVerified, image, role, banned, createdAt, updatedAt, username, twoFactorEnabled FROM user WHERE id = ? LIMIT 1")
-        .bind(sessionRow["userId"])
-        .first<Record<string, unknown>>()
-        .catch(() => null);
-
-      if (!userRow?.["id"] || sqliteBool(userRow["banned"])) {
-        return withHeaders(Response.json(null), request, db, env.KV, env);
-      }
+      // One D1 read at most, none on a warm hit (lib/session-read).
+      const result = await readAppBearerSession(db, bearerToken, app.id);
+      if (!result) return withHeaders(Response.json(null), request, db, env.KV, env);
 
       // This path skips Better Auth, so it slides the expiry itself, at most
       // once per update age, the way Better Auth refreshes the rows it reads.
-      const slid = slidingRefreshValues({ expiresAt: sessionRow["expiresAt"], updatedAt: sessionRow["updatedAt"] });
+      const { session } = result.body;
+      const slid = result.fresh ? slidingRefreshValues({ expiresAt: session["expiresAt"], updatedAt: session["updatedAt"] }) : null;
       if (slid) {
-        const sessionId = String(sessionRow["id"]);
-        await inBackground(slideSessionExpiry(db, sessionId, slid), "session refresh");
-        sessionRow["expiresAt"] = slid.expiresAt;
-        sessionRow["updatedAt"] = slid.updatedAt;
+        await inBackground(slideSessionExpiry(db, String(session["id"]), slid), "session refresh");
+        noteSlidSession(db, bearerToken, app.id, slid);
       }
 
-      return withHeaders(
-        Response.json({
-          session: sessionRow,
-          user: await withWallpaper(db, {
-            ...userRow,
-            emailVerified: sqliteBool(userRow["emailVerified"]),
-            banned: false,
-            twoFactorEnabled: sqliteBool(userRow["twoFactorEnabled"]),
-          }),
-        }),
-        request,
-        db,
-        env.KV,
-        env
-      );
+      return withHeaders(Response.json(result.body), request, db, env.KV, env);
     }
 
-    const auth = createAuth(env, req.raw.cf as IncomingRequestCfProperties | undefined);
+    // No bearer and no session cookie: signed out, without building an auth
+    // instance or reading D1.
+    if (!hasSessionCredential(req.raw.headers)) {
+      return withHeaders(Response.json(null), request, db, env.KV, env);
+    }
+
+    const auth = sessionReader(env);
     const sessionData = await auth.api.getSession({ headers: withoutCookiesForBearer(req.raw.headers) }).catch(() => null);
 
     if (!sessionData?.session?.id) {

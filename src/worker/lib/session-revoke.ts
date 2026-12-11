@@ -1,3 +1,5 @@
+import { forgetCachedSessions } from "./session-read";
+
 /**
  * Deletes a user's session rows outright. D1 is the source of truth, but
  * Better Auth also mirrors the sessions it creates into KV secondary storage
@@ -42,6 +44,7 @@ export async function revokeUserSessions(
   const revoked = results.reduce((sum, result) => sum + Number(result.meta?.changes ?? 0), 0);
 
   const tokens = new Set(targets.map((row) => row.token));
+  for (const token of tokens) forgetCachedSessions(env.DB, { token });
   await Promise.all([...tokens].map((token) => env.KV.delete(token).catch(() => undefined)));
   await pruneActiveSessionList(env.KV, userId, tokens).catch(() => undefined);
   return revoked;

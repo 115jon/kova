@@ -18,6 +18,7 @@
  */
 
 import { Hono } from "hono";
+import { forgetCachedSessions } from "../../lib/session-read";
 import { createAuth } from "../../auth";
 import { sessionExpiresAtMs } from "../../lib/app-session";
 import { hasAdminRole } from "../../lib/roles";
@@ -153,6 +154,7 @@ appUsersRouter.post("/:userId/ban", async (c) => {
     .prepare(`DELETE FROM session WHERE userId = ?`)
     .bind(userId)
     .run();
+  forgetCachedSessions(c.env.DB, { userId });
 
   return Response.json({ ok: true });
 });
@@ -416,6 +418,7 @@ appUsersRouter.post("/:userId/lock", async (c) => {
 
   // Revoke all active sessions
   await c.env.DB.prepare(`DELETE FROM session WHERE userId = ?`).bind(userId).run();
+  forgetCachedSessions(c.env.DB, { userId });
 
   return Response.json({ ok: true });
 });

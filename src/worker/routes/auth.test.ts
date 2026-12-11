@@ -6,11 +6,10 @@ const { authHandler } = vi.hoisted(() => ({
 
 vi.mock("../auth", () => ({
   createAuth: () => ({ handler: authHandler }),
+  sessionReader: () => ({ api: { getSession: async () => null } }),
 }));
 
-vi.mock("../applications", async (original) => ({
-  ...await original<typeof import("../applications")>(),
-  getApplicationByPublishableKey: async () => ({
+const { testApplication } = vi.hoisted(() => ({ testApplication: {
     id: "app-1",
     name: "Ralph Meet",
     environment: "development",
@@ -44,7 +43,12 @@ vi.mock("../applications", async (original) => ({
     suspended_at: null,
     auth_slug: null,
     custom_domain: null,
-  }),
+  } }));
+
+vi.mock("../applications", async (original) => ({
+  ...await original<typeof import("../applications")>(),
+  getApplicationByPublishableKey: async () => testApplication,
+  getApplicationByPublishableKeyCached: async () => testApplication,
 }));
 
 const env = {
@@ -120,6 +124,14 @@ type Row = Record<string, unknown> | null;
 function tableDb(tables: { appScopedTokens?: string[]; session?: Row; user?: Row }) {
   const run = (sql: string, args: unknown[]): Row => {
     if (sql.includes("FROM user_wallpapers")) return null;
+    // lib/session-read: session, user and wallpaper in one JOIN.
+    if (sql.includes('JOIN "user" u')) {
+      if (!tables.session || !tables.user) return null;
+      const row: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(tables.session)) row[`s_${key}`] = value;
+      for (const [key, value] of Object.entries(tables.user)) row[`u_${key}`] = value;
+      return row;
+    }
     if (sql.includes("FROM user ")) return tables.user ?? null;
     if (sql.includes("app_id IS NOT NULL")) {
       return args.some(token => tables.appScopedTokens?.includes(token as string)) ? { scoped: 1 } : null;
