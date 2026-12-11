@@ -65,7 +65,8 @@ describe("session.delete audit hook", () => {
 
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({ action: "user.signOut", userId: "user_1", actorName: "Jon", metadata: { endpoint: path, reason: "signed_out" } });
-    expect(delivered).toEqual(["user.signOut"]);
+    // session.revoked lets apps deny-list the session's JWTs (lib/session-events).
+    expect(delivered).toEqual(["session.revoked", "user.signOut"]);
   });
 
   it.each([
@@ -73,12 +74,14 @@ describe("session.delete audit hook", () => {
     ["/revoke-other-sessions", "revoked"],
     ["/callback/:id", "replaced"],
   ] as const)("logs session.ended with the endpoint for %s and sends no sign-out webhook", async (path, reason) => {
+    // An expired row's JWTs have expired too; any other end tells apps.
+    const expected = reason === "expired" ? [] : ["session.revoked"];
     const { hooks } = setup();
     await hooks.delete.after({ id: "s1", userId: "user_1" }, { path });
 
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({ action: "session.ended", metadata: { endpoint: path, sessionId: "s1", reason } });
-    expect(delivered).toEqual([]);
+    expect(delivered).toEqual(expected);
   });
 
   it("records the endpoint as null when the delete happens outside a request", async () => {

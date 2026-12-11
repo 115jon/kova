@@ -22,6 +22,7 @@ import {
   setRequireMFA,
 } from "../org-settings";
 import { deliverEvent } from "../webhook";
+import { notifySessionsEnded, sessionsMatching } from "../lib/session-events";
 
 const adminRouter = new Hono<{ Bindings: Env }>();
 
@@ -508,9 +509,11 @@ adminRouter.delete("/sessions/:sessionId", async (c) => {
     return Response.json({ error: "Cannot revoke current session" }, { status: 400 });
   }
 
+  const ended = await sessionsMatching(env.DB, "id = ?", sessionId);
   const result = await env.DB.prepare(`DELETE FROM session WHERE id = ?`)
     .bind(sessionId)
     .run();
+  await notifySessionsEnded(env.DB, ended, "revoked");
 
   return Response.json({ success: true, revokedCount: result.meta?.changes ?? 0 });
 });
@@ -540,9 +543,11 @@ adminRouter.post("/sessions/revoke-all-others", async (c) => {
   }
 
   const nowMs = Date.now();
+  const ended = await sessionsMatching(env.DB, `id != ? AND ${sessionExpiresAtMs()} > ?`, exceptSessionId, nowMs);
   const result = await env.DB.prepare(`DELETE FROM session WHERE id != ? AND ${sessionExpiresAtMs()} > ?`)
     .bind(exceptSessionId, nowMs)
     .run();
+  await notifySessionsEnded(env.DB, ended, "revoked");
 
   await logAudit(env.DB, {
     userId: session.user.id,

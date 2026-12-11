@@ -35,15 +35,17 @@
  */
 
 import { Hono } from "hono";
-import { forgetCachedSessions } from "../../lib/session-read";
 import type { KVNamespace } from "@cloudflare/workers-types";
-import { deviceVerificationUris, getApplicationByPublishableKey, isRedirectUriAllowed, publishableKeysOf } from "../../applications";
+import { deviceVerificationUris, getApplicationByPublishableKey, getApplicationByPublishableKeyCached, isRedirectUriAllowed, publishableKeysOf } from "../../applications";
 import { logAudit } from "../../audit";
-import { createAuth } from "../../auth";
+import { createAuth, sessionReader } from "../../auth";
+import { APP_JWT_TTL_SECONDS, appJwtClaims } from "../../lib/app-jwt";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
 import { consentPageUrl, hasAppConsent } from "../../lib/app-consent";
 import { parentRevoked, resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
+import { notifySessionsEnded } from "../../lib/session-events";
+import { readAppBearerSession } from "../../lib/session-read";
 import { withoutCookiesForBearer } from "../../lib/bearer-headers";
 import { deviceErrorCode } from "../../lib/device-authorization";
 import { DEVICE_CODE_INTERVAL_SECONDS, formatUserCode, hostedVerificationUri } from "../../lib/device-code";
@@ -438,6 +440,36 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
 // SDK apps use bearer sessions so sign-out can be isolated from the platform
 // dashboard session. Better Auth's multi-session revoke endpoint only revokes
 // signed multi-session cookies, so bearer sessions need this app-scoped path.
+// ── POST /:pk/token ─────────────────────────────────────────────────────────
+//
+// Trades this app's session token (Authorization: Bearer) for a short-lived
+// app access JWT its backend verifies against /api/auth/jwks (lib/app-jwt,
+// docs/app-jwt.md). Reads the session from D1, never the get-session cache:
+// the JWT outlives it.
+pubAppsRouter.post("/:pk/token", async (c) => {
+  const app = await getApplicationByPublishableKeyCached(c.env.DB, c.req.param("pk")).catch(() => null);
+  if (!app) return Response.json({ error: "Application not found" }, { status: 404 });
+  if (app.suspended_at) return Response.json({ error: "Application suspended" }, { status: 403 });
+  const disallowed = rejectDisallowedOrigin(c.env, app, c.req.header("Origin"));
+  if (disallowed) return disallowed;
+
+  const bearer = c.req.header("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const result = bearer ? await readAppBearerSession(c.env.DB, bearer, app.id, { bypassCache: true }) : null;
+  if (!result) {
+    return Response.json(
+      { error: "invalid_token", message: "Send this app's session token as Authorization: Bearer." },
+      { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"', "Cache-Control": "no-store" } },
+    );
+  }
+
+  const claims = appJwtClaims(app, result.body, c.env.AUTH_URL);
+  const { token } = await sessionReader(c.env).api.signJWT({ body: { payload: claims } });
+  return Response.json(
+    { token, token_type: "Bearer", expires_in: APP_JWT_TTL_SECONDS, expires_at: claims["exp"] },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+});
+
 pubAppsRouter.post("/:pk/revoke-session", async (c) => {
   const pk = c.req.param("pk");
 
@@ -492,8 +524,8 @@ async function revokeAppSession(db: D1Database, appId: string, token: string, re
     .bind(token, appId)
     .run()
     .catch(() => null);
-  forgetCachedSessions(db, { token });
   if (!row || !deleted?.meta?.changes) return;
+  await notifySessionsEnded(db, [{ id: row.id, userId: row.userId, appId, token }], "signed_out");
 
   try {
     const user = await db
