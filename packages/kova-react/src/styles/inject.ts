@@ -700,7 +700,8 @@ ${declarations}
 [data-ra-element="connectedAccountsConnectButton"][aria-busy="true"],
 [data-ra-element="orgSwitcherOrgItem"][aria-busy="true"],
 [data-ra-element="userButtonTrigger"][aria-busy="true"],
-[data-ra-element="userButtonMenuItem"][aria-busy="true"] {
+[data-ra-element="userButtonMenuItem"][aria-busy="true"],
+[data-ra-element="userSecurityButton"][aria-busy="true"] {
   position: relative;
   overflow: hidden;
   cursor: progress;
@@ -710,7 +711,8 @@ ${declarations}
 [data-ra-element="connectedAccountsConnectButton"][aria-busy="true"]::after,
 [data-ra-element="orgSwitcherOrgItem"][aria-busy="true"]::after,
 [data-ra-element="userButtonTrigger"][aria-busy="true"]::after,
-[data-ra-element="userButtonMenuItem"][aria-busy="true"]::after {
+[data-ra-element="userButtonMenuItem"][aria-busy="true"]::after,
+[data-ra-element="userSecurityButton"][aria-busy="true"]::after {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
@@ -780,7 +782,8 @@ ${declarations}
   [data-ra-element="connectedAccountsConnectButton"][aria-busy="true"]::after,
   [data-ra-element="orgSwitcherOrgItem"][aria-busy="true"]::after,
   [data-ra-element="userButtonTrigger"][aria-busy="true"]::after,
-  [data-ra-element="userButtonMenuItem"][aria-busy="true"]::after { animation: none; display: none; }
+  [data-ra-element="userButtonMenuItem"][aria-busy="true"]::after,
+  [data-ra-element="userSecurityButton"][aria-busy="true"]::after { animation: none; display: none; }
   [data-ra-element="formSubmitButton"][aria-busy="true"],
   [data-ra-element="connectedAccountsConnectButton"][aria-busy="true"],
   [data-ra-element="orgSwitcherOrgItem"][aria-busy="true"],

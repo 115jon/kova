@@ -31,7 +31,7 @@ import {
 } from "../account";
 import { mergeAppearance, useKovaAuth } from "../context";
 import type { AppearanceElements, UserSecurityProps } from "../types";
-import { Alert, Skeleton, Spinner, visuallyHiddenStyle } from "./ui";
+import { Alert, Skeleton, visuallyHiddenStyle } from "./ui";
 
 type Announce = (message: string) => void;
 
@@ -106,7 +106,6 @@ function ActionButton({
       onClick={onClick}
       style={elements.userSecurityButton}
     >
-      {busy && <Spinner size={11} />}
       {children}
     </button>
   );
