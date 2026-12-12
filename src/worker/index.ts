@@ -361,13 +361,26 @@ export async function runScheduledMaintenance(env: Pick<Env, "DB"> & Partial<Pic
   }
 }
 
-// The TanStack Start (dashboard SSR) graph loads on the first request that
-// needs it, so a cold isolate serving /api/* never evaluates it.
-let startHandler: Promise<{ fetch(request: Request): Response | Promise<Response> }> | undefined;
-const worker = createWorker(async (request) => {
-  startHandler ??= import("@tanstack/react-start/server-entry").then((module) => module.default);
-  return (await startHandler).fetch(request);
-});
+type StartHandler = { fetch(request: Request): Response | Promise<Response> };
+let startHandler: Promise<StartHandler> | undefined;
+
+/**
+ * The TanStack Start (dashboard SSR) handler, loaded on the first request that
+ * needs it so a cold isolate serving /api/* never evaluates its graph. A
+ * failed load is forgotten, so the next request tries again.
+ */
+export function loadStartHandler(
+  load: () => Promise<StartHandler> = () =>
+    import("@tanstack/react-start/server-entry").then((module) => module.default),
+): Promise<StartHandler> {
+  startHandler ??= load().catch((error: unknown) => {
+    startHandler = undefined;
+    throw error;
+  });
+  return startHandler;
+}
+
+const worker = createWorker(async (request) => (await loadStartHandler()).fetch(request));
 
 export default worker;
 
