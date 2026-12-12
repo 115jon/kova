@@ -31,6 +31,7 @@ import { getApplicationByPublishableKey } from "../applications";
 import { findMFAEnforcedOrgBlockingUser } from "../org-settings";
 import { insertAppScopedSession } from "./app-session";
 import { clipDeviceLabel } from "./device-code";
+import { joinApp } from "./user-events";
 
 /** What a code row carries beyond the plugin's own columns. */
 export type KovaDeviceCodeFields = {
@@ -199,11 +200,7 @@ export function kovaDeviceRedemption(env: Pick<Env, "DB">, cf?: IncomingRequestC
             cf,
             audit: { via: "device" },
           });
-          await env.DB
-            .prepare("INSERT OR IGNORE INTO app_user (id, app_id, user_id, role) VALUES (?, ?, ?, 'member')")
-            .bind(`apu_${generateId(12)}`, appId, user.id)
-            .run()
-            .catch(() => { /* best-effort */ });
+          await joinApp(env.DB, appId, user.id);
 
           return ctx.json({ sessionToken, userId: user.id });
         },

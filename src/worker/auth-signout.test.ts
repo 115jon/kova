@@ -11,7 +11,7 @@ vi.mock("better-auth", async (original) => ({
   betterAuth: (options: unknown) => ({ options }),
 }));
 vi.mock("./audit", async (original) => ({ ...await original<typeof import("./audit")>(), logAudit: async () => undefined }));
-vi.mock("./webhook", () => ({ deliverEvent: async () => undefined }));
+vi.mock("./webhook", () => ({ deliverEvent: async () => undefined, deliverUserEvent: async () => undefined }));
 
 type DeleteHook = (session: { id: string; userId: string }, context: { path: string }) => Promise<void>;
 

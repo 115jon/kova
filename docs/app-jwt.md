@@ -87,7 +87,11 @@ Account deletion also sends `user.deleted` with `{ userId }`; deny every JWT who
 
 Any change to a user row sends `user.updated` with a full snapshot: `{ userId, name, username, image, emailVerified }`. That covers Better Auth's update-user, admin edits, and avatar upload or removal. `image: null` means the avatar was removed. The event also fires on writes that touch no profile field (a role change), so upsert it.
 
-`user.updated` and `user.deleted` reach an app's endpoint only for users who belong to that app (a membership or an app session), and a platform endpoint only when it lists the event by name. `*` on a platform endpoint covers neither.
+Every event about one user (`user.updated`, `user.deleted`, `user.signIn`, `user.signOut`, `user.passwordSet`, `user.avatarUpdated`, `user.wallpaperUpdated`, `session.revokeAll`) reaches an app's endpoint only for users who belong to that app (a membership or an app session), and a platform endpoint only when it lists the event by name. `*` on a platform endpoint covers none of them.
+
+`user.signUp` (`{ userId, actorName, actorEmail }`) reaches an app's endpoint once, when the user first joins that app (signs in through it, or through the device flow), whether the account is new or not. A platform endpoint gets it when the account is created, and only if it lists `user.signUp` by name.
+
+`user.avatarUpdated` is kept for older receivers; `user.updated` carries the same change as a full snapshot.
 
 Delivery is best effort: 3 attempts, then the event is dropped. The 300 s lifetime bounds how long a missed event matters.
 

@@ -3,7 +3,7 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { withCloudflare } from "better-auth-cloudflare";
 import { forgetCachedSessions } from "./lib/session-read";
-import { noteUserBeingDeleted, userDeleted, userProfileChanged } from "./lib/user-events";
+import { joinApp, noteUserBeingDeleted, userDeleted, userEvent, userProfileChanged, userSignedUp } from "./lib/user-events";
 import { notifySessionsEnded } from "./lib/session-events";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -54,7 +54,6 @@ import {
   findMFAEnforcedOrgBlockingUser,
 } from "./org-settings";
 import { ac, member, admin as orgAdmin, owner } from "./permissions";
-import { deliverEvent } from "./webhook";
 
 
 /**
@@ -468,11 +467,9 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                   },
                 }).catch(() => { }); // non-fatal
 
-                deliverEvent(env.DB, "user.signUp", {
-                  userId: user.id,
-                  actorName: user.name ?? null,
-                  actorEmail: user.email ?? null,
-                }).catch(() => { });
+                // Platform endpoints that name user.signUp hear it now; an
+                // app's endpoints hear it when the user first joins the app.
+                await userSignedUp(env.DB, user.id);
 
                 // ── 2. Domain-based org auto-join ──────────────────
                 // If the user's email domain matches a verified org domain,
@@ -657,28 +654,21 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                   await inBackground(maybeSendSignInAlert(env, alertEvent), "sign-in alert");
                 }
                 // Webhook fan-out
-                deliverEvent(env.DB, "user.signIn", {
-                  userId: session.userId,
+                await userEvent(env.DB, "user.signIn", session.userId, {
                   actorName: user?.name ?? null,
                   actorEmail: user?.email ?? null,
                   ipAddress: session.ipAddress ?? null,
                   userAgent: session.userAgent ?? null,
-                }).catch(() => { });
+                });
 
                 // ── Per-app membership + counter tracking ─────────────────
                 // Resolve app_id from the request that triggered this session
                 // via the WeakMap set by the CORS middleware's PK lookup.
                 const appId = event.appId;
                 if (appId) {
-                  const { generateId } = await import("better-auth");
-
                   // 1. Upsert app_user — first time this user touches this app
-                  env.DB.prepare(
-                    `INSERT OR IGNORE INTO app_user (id, app_id, user_id, role)
-                     VALUES (?, ?, ?, 'member')`
-                  ).bind(`apu_${generateId(12)}`, appId, session.userId)
-                    .run()
-                    .catch(() => { });
+                  //    (and user.signUp to that app's endpoints).
+                  void inBackground(joinApp(env.DB, appId, session.userId), "app_user insert");
 
                   // Do not stamp app_id onto this session. The auth-domain cookie
                   // is SSO; SDK apps mint a sibling bearer row instead.
@@ -756,13 +746,12 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
 
                 // Webhook fan-out: only for a real sign-out.
                 if (end.action !== "user.signOut") return;
-                deliverEvent(env.DB, "user.signOut", {
-                  userId: session.userId,
+                await userEvent(env.DB, "user.signOut", session.userId, {
                   actorName: user?.name ?? null,
                   actorEmail: user?.email ?? null,
                   ipAddress: event.ipAddress ?? session.ipAddress ?? null,
                   userAgent: event.userAgent ?? session.userAgent ?? null,
-                }).catch(() => { });
+                });
               },
             },
           },

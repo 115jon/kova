@@ -27,6 +27,9 @@ vi.mock("../webhook", () => ({
   deliverEvent: async (_db: unknown, event: string, data: Record<string, unknown>) => {
     harness.events.push({ event, data });
   },
+  deliverUserEvent: async (_db: unknown, event: string, data: Record<string, unknown>) => {
+    harness.events.push({ event, data });
+  },
 }));
 
 function png(width = 8, height = 8): Uint8Array {

@@ -3,9 +3,9 @@ import type { Context } from "hono";
 import type { AuditAction } from "../audit";
 import { logAudit } from "../audit";
 import { createAuth } from "../auth";
+import { userEvent } from "../lib/user-events";
 import { isFileLike, scanUpload } from "../lib/cdn";
 import { exceeds4k, readImageSize, sniffImageType, type SniffedImageType } from "../lib/image-size";
-import { deliverEvent } from "../webhook";
 
 export const WALLPAPER_EFFECTS = ["none", "dither", "ascii", "halftone", "scanlines", "haze"] as const;
 export type WallpaperEffect = (typeof WALLPAPER_EFFECTS)[number];
@@ -75,7 +75,7 @@ async function listUploads(db: D1Database, userId: string): Promise<UploadRow[]>
 }
 
 async function auditAndEvent(c: { env: Env; executionCtx: ExecutionContext }, user: { id: string; name?: string | null; email: string }, wallpaperUrl: string | null, effect: WallpaperEffect | null, updatedAt: number): Promise<void> {
-  const event = deliverEvent(c.env.DB, "user.wallpaperUpdated", { userId: user.id, actorName: user.name ?? null, actorEmail: user.email, wallpaperUrl, effect, timestamp: updatedAt, removed: wallpaperUrl === null }).catch(() => undefined);
+  const event = userEvent(c.env.DB, "user.wallpaperUpdated", user.id, { actorName: user.name ?? null, actorEmail: user.email, wallpaperUrl, effect, timestamp: updatedAt, removed: wallpaperUrl === null });
   c.executionCtx.waitUntil(event);
   await logAudit(c.env.DB, { userId: user.id, actor: user.id, actorName: user.name ?? null, actorEmail: user.email, action: "user.wallpaperUpdated" as AuditAction, ipAddress: null, userAgent: null, metadata: { wallpaperUrl, effect } }).catch(() => undefined);
 }

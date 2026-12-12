@@ -21,8 +21,7 @@ import {
   removeOrgDomain,
   setRequireMFA,
 } from "../org-settings";
-import { deliverEvent } from "../webhook";
-import { userProfileChanged } from "../lib/user-events";
+import { userEvent, userProfileChanged } from "../lib/user-events";
 import { endSessions } from "../lib/session-events";
 
 const adminRouter = new Hono<{ Bindings: Env }>();
@@ -272,15 +271,14 @@ adminRouter.post("/users/:userId/avatar", async (c) => {
     ipAddress: request.headers.get("CF-Connecting-IP"),
     userAgent: request.headers.get("User-Agent"),
   }).catch(() => { });
-  deliverEvent(env.DB, "user.avatarUpdated", {
-    userId: targetUserId,
+  void userEvent(env.DB, "user.avatarUpdated", targetUserId, {
     actor: session.user.id,
     actorName: session.user.name ?? null,
     actorEmail: session.user.email,
     targetId: targetUserId,
     targetLabel: targetUser.email,
     imageUrl,
-  }).catch(() => { });
+  });
 
   return Response.json({ imageUrl });
 });
@@ -554,12 +552,11 @@ adminRouter.post("/sessions/revoke-all-others", async (c) => {
     userAgent: request.headers.get("User-Agent"),
     metadata: { revokedCount },
   }).catch(() => { });
-  deliverEvent(env.DB, "session.revokeAll", {
-    userId: session.user.id,
+  void userEvent(env.DB, "session.revokeAll", session.user.id, {
     actorName: session.user.name ?? null,
     actorEmail: session.user.email,
     revokedCount,
-  }).catch(() => { });
+  });
 
   return Response.json({ success: true, revokedCount });
 });

@@ -56,6 +56,7 @@ import { jsonForHtmlScript } from "../../lib/html";
 import { createAccountRouter } from "../account";
 import { appSessionCaller, handleListAppSessions, handleRevokeAppSessions } from "./app-sessions";
 import { approveDeviceRequest, denyDeviceRequest, lookupDeviceRequest, releaseDeviceRequest } from "./device-approval";
+import { joinApp } from "../../lib/user-events";
 
 const pubAppsRouter = new Hono<{ Bindings: Env }>();
 const DEFAULT_ENABLED_PROVIDERS = ["google", "github", "discord", "microsoft"] as const;
@@ -303,19 +304,13 @@ pubAppsRouter.post("/:pk/me", async (c) => {
     return Response.json({ ok: false, reason: "consent_required", consentUrl: consentPageUrl(c.env.AUTH_URL, pk) });
   }
 
-  const { generateId } = await import("better-auth");
   const userId = sessionData.user.id;
 
   // 1. Upsert app_user — idempotent, safe to call on every mount.
   //    INSERT OR IGNORE means repeat calls after the first are no-ops.
   //    Do not stamp app_id onto the auth-domain cookie session. That cookie
   //    is SSO; apps mint a sibling bearer row in /session-token instead.
-  const wasInserted = await c.env.DB
-    .prepare("INSERT OR IGNORE INTO app_user (id, app_id, user_id, role) VALUES (?, ?, ?, 'member')")
-    .bind(`apu_${generateId(12)}`, app.id, userId)
-    .run()
-    .then(r => r.meta.changes > 0)
-    .catch(() => false);
+  const wasInserted = await joinApp(c.env.DB, app.id, userId);
 
   // Increment APP_COUNTER DO for real-time dashboard stats.
   //    Only fires when a new app_user row was actually created (first visit),
@@ -402,12 +397,7 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
     );
   }
 
-  const { generateId } = await import("better-auth");
-  await c.env.DB
-    .prepare("INSERT OR IGNORE INTO app_user (id, app_id, user_id, role) VALUES (?, ?, ?, 'member')")
-    .bind(`apu_${generateId(12)}`, app.id, sessionData.user.id)
-    .run()
-    .catch(() => { /* best-effort */ });
+  await joinApp(c.env.DB, app.id, sessionData.user.id);
 
   // Keyed on this browser's session: another browser of the same user gets its
   // own token, so revoking one never signs the others out.
