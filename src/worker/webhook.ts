@@ -180,9 +180,12 @@ async function deliverToEndpoint(
  * @param event    — the AuditAction name
  * @param data     — full event context (same shape as AuditPayload)
  */
+/** Events about one user: they go through deliverUserEvent, never deliverEvent. */
+export type UserEvent = Extract<AuditAction, `user.${string}` | "session.revokeAll">;
+
 export async function deliverEvent(
   db: D1Database,
-  event: AuditAction,
+  event: Exclude<AuditAction, UserEvent>,
   data: Record<string, unknown>,
 ): Promise<void> {
   // 1. Fetch all enabled endpoints
@@ -285,16 +288,17 @@ export async function deliverSessionsRevoked(
 }
 
 /**
- * A per-user event (user.updated, user.deleted) carries the user's profile,
- * so it reaches only: an app's endpoint (app_id set, subscribed to the event
- * or "*") when the user belongs to that app (`appIds`), and a platform
- * endpoint (no app_id, no orgId) that lists the event by name.
+ * A per-user event (user.*, session.revokeAll) carries the user's profile, so it reaches only: an app's
+ * endpoint (app_id set, subscribed to the event or "*") when the user belongs
+ * to that app (`appIds`), and a platform endpoint (no app_id, no orgId) that
+ * lists the event by name, unless `platform` is false.
  */
 export async function deliverUserEvent(
   db: D1Database,
-  event: AuditAction,
+  event: UserEvent,
   data: Record<string, unknown>,
   appIds: readonly string[],
+  { platform = true }: { platform?: boolean } = {},
 ): Promise<void> {
   const result = await db
     .prepare(`SELECT * FROM webhook_endpoint WHERE enabled = 1`)
@@ -308,7 +312,7 @@ export async function deliverUserEvent(
       return false;
     }
     if (ep.app_id) return (events.includes("*") || events.includes(event)) && appIds.includes(ep.app_id);
-    return ep.orgId === null && events.includes(event);
+    return platform && ep.orgId === null && events.includes(event);
   });
   if (!targets.length) return;
   const now = Date.now();

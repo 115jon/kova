@@ -14,8 +14,7 @@ import { logAudit } from "../audit";
 import { createAuth } from "../auth";
 import { ALLOWED_IMAGE_TYPES, isFileLike, scanUpload } from "../lib/cdn";
 import { validatePassword } from "../password";
-import { deliverEvent } from "../webhook";
-import { userProfileChanged } from "../lib/user-events";
+import { userEvent, userProfileChanged } from "../lib/user-events";
 import { libraryRouter, wallpaperRouter } from "./user-wallpaper";
 
 const userRouter = new Hono<{ Bindings: Env }>();
@@ -109,12 +108,11 @@ userRouter.post("/avatar", async (c) => {
     ipAddress: request.headers.get("CF-Connecting-IP"),
     userAgent: request.headers.get("User-Agent"),
   }).catch(() => { });
-  c.executionCtx.waitUntil(deliverEvent(env.DB, "user.avatarUpdated", {
-    userId: session.user.id,
+  c.executionCtx.waitUntil(userEvent(env.DB, "user.avatarUpdated", session.user.id, {
     actorName: session.user.name ?? null,
     actorEmail: session.user.email,
     imageUrl,
-  }).catch(() => undefined));
+  }));
 
   return Response.json({ imageUrl });
 });
@@ -159,12 +157,11 @@ userRouter.delete("/avatar", async (c) => {
     ipAddress: request.headers.get("CF-Connecting-IP"),
     userAgent: request.headers.get("User-Agent"),
   }).catch(() => { });
-  c.executionCtx.waitUntil(deliverEvent(env.DB, "user.avatarUpdated", {
-    userId: session.user.id,
+  c.executionCtx.waitUntil(userEvent(env.DB, "user.avatarUpdated", session.user.id, {
     actorName: session.user.name ?? null,
     actorEmail: session.user.email,
     removed: true,
-  }).catch(() => undefined));
+  }));
 
   return Response.json({ ok: true, previous: row?.image ?? null });
 });
@@ -247,11 +244,10 @@ userRouter.post("/set-initial-password", async (c) => {
     ipAddress: request.headers.get("CF-Connecting-IP"),
     userAgent: request.headers.get("User-Agent"),
   });
-  deliverEvent(env.DB, "user.passwordSet", {
-    userId: session.user.id,
+  void userEvent(env.DB, "user.passwordSet", session.user.id, {
     actorName: session.user.name ?? null,
     actorEmail: session.user.email,
-  }).catch(() => { });
+  });
 
   return Response.json({ success: true });
 });

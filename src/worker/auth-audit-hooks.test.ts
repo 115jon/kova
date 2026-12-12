@@ -21,6 +21,7 @@ vi.mock("./audit", async (original) => ({
 }));
 vi.mock("./webhook", () => ({
   deliverEvent: async (_db: unknown, event: string) => { delivered.push(event); },
+  deliverUserEvent: async (_db: unknown, event: string) => { delivered.push(event); },
   deliverSessionsRevoked: async () => { delivered.push("session.revoked"); },
 }));
 

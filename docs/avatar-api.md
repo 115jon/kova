@@ -82,7 +82,7 @@ Sets `user.image` to `NULL`, deletes the CDN object when the stored URL starts w
 
 ## Webhook
 
-Event name: `user.avatarUpdated` (not `user.updated`).
+Event name: `user.avatarUpdated`. Every avatar change also sends `user.updated` with the full profile snapshot; new receivers should use that. Both go only to the apps the user belongs to, and to platform endpoints that list the event by name.
 
 Upload `data`:
 

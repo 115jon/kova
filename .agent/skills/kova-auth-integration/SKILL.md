@@ -318,6 +318,7 @@ Authorization: Bearer {app session token}
 - Claims: `sub` (user id), `sid` (session id), `client_id`, `name`, `picture`, `username`, `email`, `email_verified`, `iat`, `nbf`, `exp`, `jti`.
 - A 401 from the exchange means the session is gone: sign in again.
 - Register a webhook endpoint for the app (`appId` set) subscribed to `session.revoked`, and deny-list each `sid` for 300 s. Deny every `sub` named by `user.deleted`.
+- App endpoints get `user.*` events only for that app's users. `user.signUp` arrives once, when a user first joins the app; mirror profiles from `user.updated` snapshots.
 
 ## Authorization Design
 

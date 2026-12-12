@@ -15,7 +15,7 @@ vi.mock("../audit", async (original) => ({
   ...await original<typeof import("../audit")>(),
   logAudit: async () => undefined,
 }));
-vi.mock("../webhook", () => ({ deliverEvent: async () => undefined }));
+vi.mock("../webhook", () => ({ deliverEvent: async () => undefined, deliverUserEvent: async () => undefined }));
 
 const HOUR = 60 * 60 * 1000;
 
