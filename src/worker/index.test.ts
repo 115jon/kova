@@ -137,7 +137,10 @@ describe("composed Worker boundary", () => {
     const composed = createWorker(handler("start"));
     const db = {
       prepare: () => ({
-        bind: (...tokens: string[]) => ({ first: async () => (tokens.includes("app-token") ? { scoped: 1 } : null) }),
+        bind: (...tokens: string[]) => ({
+          first: async () => (tokens.includes("app-token") ? { scoped: 1 } : null),
+          all: async () => ({ results: tokens.includes("app-token") ? [{ scoped: 1 }] : [], meta: {} }),
+        }),
       }),
     };
     const platformEnv = { ...env, DB: db, KV: {} } as unknown as Env;

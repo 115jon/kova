@@ -86,6 +86,7 @@ invocation_logs = true
 
 # ── Cron ──────────────────────────────────────────────────────────────────────
 # Daily maintenance (src/worker/index.ts scheduled): deletes audit_log rows
-# older than one year.
+# older than one year, and records D1 usage per day into d1_usage_daily when
+# the CF_ANALYTICS_TOKEN, CF_ACCOUNT_ID and D1_DATABASE_ID secrets are set.
 [triggers]
 crons = ["17 3 * * *"]
