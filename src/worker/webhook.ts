@@ -29,6 +29,8 @@ export interface WebhookEndpoint {
   id: string;
   userId: string;
   orgId: string | null;
+  /** Set: the endpoint belongs to this app and gets only its sessions' session.revoked. */
+  app_id: string | null;
   url: string;
   /** HMAC-SHA256 hex digest of the raw secret (never return the raw secret). */
   secret: string;
@@ -203,7 +205,7 @@ export async function deliverEvent(
   } satisfies WebhookPayload);
 
   // 2. Fan-out: filter matching endpoints and deliver in parallel
-  const deliveries = endpoints
+  await Promise.allSettled(endpoints
     .filter(ep => {
       // Event filter
       let subscribedEvents: string[] = [];
@@ -224,40 +226,96 @@ export async function deliverEvent(
 
       return true;
     })
-    .map(async (ep) => {
-      // Reconstruct the raw secret for signing: we stored the hash, but we
-      // need the raw secret to sign. Since we can't reverse the hash, the secret
-      // stored in D1 IS the signing secret (the hash is used only for display).
-      //
-      // Implementation note: `ep.secret` IS the raw signing secret. We store
-      // it directly (not its hash) so we can sign outgoing requests.
-      // The "hashed secret" concept applies to the display value shown in the UI
-      // only — the actual stored value is used for signing.
-      const success = await deliverToEndpoint(ep, payloadBody, ep.secret);
-      const ts = Date.now();
+    .map((ep) => sendAndRecord(db, ep, payloadBody)));
+}
 
-      if (success) {
-        await db
-          .prepare(
-            `UPDATE webhook_endpoint SET lastSuccess = ?, failureCount = 0 WHERE id = ?`
-          )
-          .bind(ts, ep.id)
-          .run()
-          .catch(() => { });
-      } else {
-        await db
-          .prepare(
-            `UPDATE webhook_endpoint
-             SET lastFailure = ?, failureCount = failureCount + 1
-             WHERE id = ?`
-          )
-          .bind(ts, ep.id)
-          .run()
-          .catch(() => { });
-      }
-    });
+/** One session in a session.revoked event. appId is null for a Kova session. */
+export type RevokedSession = { sid: string; userId: string; appId: string | null };
 
+/** Sessions per session.revoked delivery. */
+const REVOKED_SESSIONS_PER_EVENT = 500;
+
+/**
+ * session.revoked names users and sessions, so each endpoint gets only its
+ * share: an app's endpoint (app_id set, subscribed to the event or "*") gets
+ * that app's sessions; a platform endpoint (no app_id, no orgId) gets every
+ * session, but only when it lists session.revoked by name. Endpoints are read
+ * once and sessions are sent in chunks of REVOKED_SESSIONS_PER_EVENT.
+ *
+ * Payload data: { reason, sessions: [{ sid, userId, appId }] }.
+ */
+export async function deliverSessionsRevoked(
+  db: D1Database,
+  sessions: RevokedSession[],
+  reason: string,
+): Promise<void> {
+  if (!sessions.length) return;
+  const result = await db
+    .prepare(`SELECT * FROM webhook_endpoint WHERE enabled = 1`)
+    .all<WebhookEndpoint>()
+    .catch(() => ({ results: [] as WebhookEndpoint[] }));
+  const deliveries: Promise<void>[] = [];
+  for (const ep of result.results ?? []) {
+    let events: string[] = [];
+    try {
+      events = JSON.parse(ep.events) as string[];
+    } catch {
+      continue;
+    }
+    let share: RevokedSession[];
+    if (ep.app_id) {
+      if (!events.includes("*") && !events.includes("session.revoked")) continue;
+      share = sessions.filter((session) => session.appId === ep.app_id);
+    } else {
+      if (ep.orgId !== null || !events.includes("session.revoked")) continue;
+      share = sessions;
+    }
+    for (let i = 0; i < share.length; i += REVOKED_SESSIONS_PER_EVENT) {
+      const now = Date.now();
+      const payloadBody = JSON.stringify({
+        id: `${now}_${crypto.randomUUID()}`,
+        event: "session.revoked",
+        timestamp: now,
+        data: { reason, sessions: share.slice(i, i + REVOKED_SESSIONS_PER_EVENT) },
+      } satisfies WebhookPayload);
+      deliveries.push(sendAndRecord(db, ep, payloadBody));
+    }
+  }
   await Promise.allSettled(deliveries);
+}
+
+/** Delivers one signed payload to one endpoint and records the outcome. */
+async function sendAndRecord(db: D1Database, ep: WebhookEndpoint, payloadBody: string): Promise<void> {
+  // Reconstruct the raw secret for signing: we stored the hash, but we
+  // need the raw secret to sign. Since we can't reverse the hash, the secret
+  // stored in D1 IS the signing secret (the hash is used only for display).
+  //
+  // Implementation note: `ep.secret` IS the raw signing secret. We store
+  // it directly (not its hash) so we can sign outgoing requests.
+  // The "hashed secret" concept applies to the display value shown in the UI
+  // only — the actual stored value is used for signing.
+  const success = await deliverToEndpoint(ep, payloadBody, ep.secret);
+  const ts = Date.now();
+
+  if (success) {
+    await db
+      .prepare(
+        `UPDATE webhook_endpoint SET lastSuccess = ?, failureCount = 0 WHERE id = ?`
+      )
+      .bind(ts, ep.id)
+      .run()
+      .catch(() => { });
+  } else {
+    await db
+      .prepare(
+        `UPDATE webhook_endpoint
+         SET lastFailure = ?, failureCount = failureCount + 1
+         WHERE id = ?`
+      )
+      .bind(ts, ep.id)
+      .run()
+      .catch(() => { });
+  }
 }
 
 // ── CRUD helpers ────────────────────────────────────────────────────────────
@@ -274,6 +332,7 @@ export async function createWebhookEndpoint(
   opts: {
     userId: string;
     orgId?: string | null;
+    appId?: string | null;
     url: string;
     events: AuditAction[] | ["*"];
   }
@@ -285,13 +344,14 @@ export async function createWebhookEndpoint(
   await db
     .prepare(
       `INSERT INTO webhook_endpoint
-         (id, userId, orgId, url, secret, events, enabled, createdAt, failureCount)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0)`
+         (id, userId, orgId, app_id, url, secret, events, enabled, createdAt, failureCount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0)`
     )
     .bind(
       id,
       opts.userId,
       opts.orgId ?? null,
+      opts.appId ?? null,
       opts.url,
       rawSecret,                           // stored as the signing key
       JSON.stringify(opts.events),
@@ -303,6 +363,7 @@ export async function createWebhookEndpoint(
     id,
     userId: opts.userId,
     orgId: opts.orgId ?? null,
+    app_id: opts.appId ?? null,
     url: opts.url,
     events: JSON.stringify(opts.events),
     eventList: opts.events,

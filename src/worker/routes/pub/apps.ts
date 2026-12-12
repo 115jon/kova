@@ -43,9 +43,10 @@ import { APP_JWT_TTL_SECONDS, appJwtClaims } from "../../lib/app-jwt";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
 import { consentPageUrl, hasAppConsent } from "../../lib/app-consent";
-import { parentRevoked, resolveAppScopedSession, sessionMayActForApp } from "../../lib/app-session";
-import { notifySessionsEnded } from "../../lib/session-events";
-import { readAppBearerSession } from "../../lib/session-read";
+import { parentRevoked, resolveAppScopedSession, sessionMayActForApp, slideSessionExpiry, slidingRefreshValues } from "../../lib/app-session";
+import { inBackground } from "../../lib/background";
+import { endSessions } from "../../lib/session-events";
+import { noteSlidSession, readAppBearerSession } from "../../lib/session-read";
 import { withoutCookiesForBearer } from "../../lib/bearer-headers";
 import { deviceErrorCode } from "../../lib/device-authorization";
 import { DEVICE_CODE_INTERVAL_SECONDS, formatUserCode, hostedVerificationUri } from "../../lib/device-code";
@@ -454,12 +455,35 @@ pubAppsRouter.post("/:pk/token", async (c) => {
   if (disallowed) return disallowed;
 
   const bearer = c.req.header("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
-  const result = bearer ? await readAppBearerSession(c.env.DB, bearer, app.id, { bypassCache: true }) : null;
+  // The counter and the session read are independent: one round trip for both.
+  // A counter failure lets the exchange through; the read decides.
+  const [result, limit] = bearer
+    ? await Promise.all([
+      readAppBearerSession(c.env.DB, bearer, app.id, { bypassCache: true }),
+      tokenHash(bearer).then((hash) => consumeRateLimit(c.env.DB, `app-token:${app.id}:${hash}`, APP_TOKEN_LIMIT)).catch(() => null),
+    ])
+    : [null, null];
   if (!result) {
     return Response.json(
       { error: "invalid_token", message: "Send this app's session token as Authorization: Bearer." },
       { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"', "Cache-Control": "no-store" } },
     );
+  }
+
+  if (limit && !limit.allowed) {
+    return Response.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds), "Cache-Control": "no-store" } },
+    );
+  }
+
+  // An app that only exchanges (never calls get-session) still keeps its
+  // session alive, on the same schedule get-session slides it.
+  const { session } = result.body;
+  const slid = slidingRefreshValues({ expiresAt: session["expiresAt"], updatedAt: session["updatedAt"] });
+  if (slid) {
+    await inBackground(slideSessionExpiry(c.env.DB, String(session["id"]), slid), "session refresh");
+    noteSlidSession(c.env.DB, bearer!, app.id, slid);
   }
 
   const claims = appJwtClaims(app, result.body, c.env.AUTH_URL);
@@ -514,18 +538,8 @@ pubAppsRouter.post("/:pk/revoke-session", async (c) => {
  * a row was actually deleted. The audit write never fails the sign-out.
  */
 async function revokeAppSession(db: D1Database, appId: string, token: string, request: Request): Promise<void> {
-  const row = await db
-    .prepare("SELECT id, userId FROM session WHERE token = ? AND app_id = ? LIMIT 1")
-    .bind(token, appId)
-    .first<{ id: string; userId: string }>()
-    .catch(() => null);
-  const deleted = await db
-    .prepare("DELETE FROM session WHERE token = ? AND app_id = ?")
-    .bind(token, appId)
-    .run()
-    .catch(() => null);
-  if (!row || !deleted?.meta?.changes) return;
-  await notifySessionsEnded(db, [{ id: row.id, userId: row.userId, appId, token }], "signed_out");
+  const [row] = await endSessions(db, { token, appId }, "signed_out").catch(() => []);
+  if (!row) return;
 
   try {
     const user = await db
@@ -633,6 +647,13 @@ pubAppsRouter.post("/:pk/exchange-code", async (c) => {
 // The session is minted at the approved poll and nowhere else.
 
 const DEVICE_START_LIMIT = { windowSeconds: 600, max: 20 };
+/** Per app session: a JWT lasts 300 s, so a well-behaved app needs a few a window. */
+const APP_TOKEN_LIMIT = { windowSeconds: 60, max: 30 };
+
+async function tokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return [...new Uint8Array(digest).slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function jsonObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;

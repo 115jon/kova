@@ -540,6 +540,13 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 }
               },
             },
+            update: {
+              // get-session caches app sessions with their user (lib/session-read);
+              // a role, email, profile or ban change shows on the next read here.
+              after: async (user: { id: string }) => {
+                forgetCachedSessions(env.DB, { userId: user.id });
+              },
+            },
             delete: {
               // Apps drop the user's data and deny-list its app JWTs
               // (lib/app-jwt); the session rows go through session.delete.

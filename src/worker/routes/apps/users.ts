@@ -18,7 +18,7 @@
  */
 
 import { Hono } from "hono";
-import { notifySessionsEnded, sessionsMatching } from "../../lib/session-events";
+import { endSessions } from "../../lib/session-events";
 import { createAuth } from "../../auth";
 import { sessionExpiresAtMs } from "../../lib/app-session";
 import { hasAdminRole } from "../../lib/roles";
@@ -150,12 +150,7 @@ appUsersRouter.post("/:userId/ban", async (c) => {
     .run();
 
   // Revoke all active sessions for this user
-  const ended = await sessionsMatching(c.env.DB, "userId = ?", userId);
-  await c.env.DB
-    .prepare(`DELETE FROM session WHERE userId = ?`)
-    .bind(userId)
-    .run();
-  await notifySessionsEnded(c.env.DB, ended, "banned");
+  await endSessions(c.env.DB, { userId }, "banned");
 
   return Response.json({ ok: true });
 });
@@ -418,9 +413,7 @@ appUsersRouter.post("/:userId/lock", async (c) => {
     .run();
 
   // Revoke all active sessions
-  const ended = await sessionsMatching(c.env.DB, "userId = ?", userId);
-  await c.env.DB.prepare(`DELETE FROM session WHERE userId = ?`).bind(userId).run();
-  await notifySessionsEnded(c.env.DB, ended, "locked");
+  await endSessions(c.env.DB, { userId }, "locked");
 
   return Response.json({ ok: true });
 });

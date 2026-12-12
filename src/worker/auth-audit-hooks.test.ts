@@ -19,7 +19,10 @@ vi.mock("./audit", async (original) => ({
   ...await original<typeof import("./audit")>(),
   logAudit: async (_db: unknown, payload: AuditPayload) => { logged.push(payload); },
 }));
-vi.mock("./webhook", () => ({ deliverEvent: async (_db: unknown, event: string) => { delivered.push(event); } }));
+vi.mock("./webhook", () => ({
+  deliverEvent: async (_db: unknown, event: string) => { delivered.push(event); },
+  deliverSessionsRevoked: async () => { delivered.push("session.revoked"); },
+}));
 
 type SessionRow = { id: string; userId: string; expiresAt?: Date; app_id?: string | null };
 type HookContext = { path?: string; params?: Record<string, string>; request?: Request } | null;

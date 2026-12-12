@@ -16,6 +16,8 @@ export async function revokeUserSessions(
   env: Pick<Env, "DB" | "KV">,
   userId: string,
   filter: { only?: string; except?: string; appId?: string; parentSessionId?: string } = {},
+  /** session.revoked's reason: "signed_out" when the session's own client ended it. */
+  reason = "revoked",
 ): Promise<number> {
   // `appId` keeps the revoke to one app's sessions (session.app_id), and
   // `parentSessionId` to the ones minted for one browser session.
@@ -44,7 +46,7 @@ export async function revokeUserSessions(
   const revoked = results.reduce((sum, result) => sum + Number(result.meta?.changes ?? 0), 0);
 
   const tokens = new Set(targets.map((row) => row.token));
-  await notifySessionsEnded(env.DB, targets.map((row) => ({ id: row.id, userId, appId: row.app_id, token: row.token })), "revoked");
+  await notifySessionsEnded(env.DB, targets.map((row) => ({ id: row.id, userId, appId: row.app_id, token: row.token })), reason);
   await Promise.all([...tokens].map((token) => env.KV.delete(token).catch(() => undefined)));
   await pruneActiveSessionList(env.KV, userId, tokens).catch(() => undefined);
   return revoked;

@@ -40,7 +40,7 @@ export async function signOutOfApp(env: Env, request: Request, app: Application)
   if (bearer) {
     const row = await sessionByToken(env.DB, bearer).catch(() => null);
     if (row && row.app_id === app.id) {
-      const count = await revokeUserSessions(env, row.userId, { only: row.id, appId: app.id }).catch(() => 0);
+      const count = await revokeUserSessions(env, row.userId, { only: row.id, appId: app.id }, "signed_out").catch(() => 0);
       if (count) ended.push({ userId: row.userId, count, via: "bearer" });
     }
   }
@@ -69,10 +69,10 @@ export async function signOutOfApp(env: Env, request: Request, app: Application)
         if (!(await markParentsRevoked(env, [sessionId], app.id))) {
           return Response.json({ error: "temporarily_unavailable", message: "Sign-out could not be completed. Try again." }, { status: 503 });
         }
-        const count = await revokeUserSessions(env, userId, { appId: app.id, parentSessionId: sessionId }).catch(() => 0);
+        const count = await revokeUserSessions(env, userId, { appId: app.id, parentSessionId: sessionId }, "signed_out").catch(() => 0);
         if (count) ended.push({ userId, count, via: "browser" });
       } else if (row?.app_id === app.id) {
-        const count = await revokeUserSessions(env, userId, { only: sessionId, appId: app.id }).catch(() => 0);
+        const count = await revokeUserSessions(env, userId, { only: sessionId, appId: app.id }, "signed_out").catch(() => 0);
         if (count) ended.push({ userId, count, via: "browser" });
       }
     }

@@ -9,11 +9,15 @@ import { createHarness, TEST_AUTH_URL, verifyRs256, type Harness } from "../../t
 
 const ORIGIN = "https://meet.example";
 const HOOK_URL = "https://hooks.example/kova";
+const APP_HOOK_URL = "https://hooks.example/app";
+const STAR_HOOK_URL = "https://hooks.example/star";
+
+type Delivery = { url: string; event: string; data: { reason?: string; sessions?: Array<{ sid: string; userId: string; appId: string | null }> } & Record<string, unknown> };
 
 let h: Harness;
 let user: { id: string };
 let app: { id: string; publishableKey: string };
-let hooks: Array<{ event: string; data: Record<string, unknown> }>;
+let hooks: Delivery[];
 
 beforeEach(() => {
   h = createHarness();
@@ -26,8 +30,8 @@ beforeEach(() => {
   const realFetch = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url !== HOOK_URL) return realFetch(input, init);
-    hooks.push(JSON.parse(String(init?.body)) as { event: string; data: Record<string, unknown> });
+    if (!url.startsWith("https://hooks.example/")) return realFetch(input, init);
+    hooks.push({ url, ...(JSON.parse(String(init?.body)) as Omit<Delivery, "url">) });
     return new Response("ok");
   });
 });
@@ -35,6 +39,15 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+function addEndpoint(id: string, url: string, events: string[], appId: string | null) {
+  h.sqlite.prepare(
+    "INSERT INTO webhook_endpoint (id, userId, orgId, app_id, url, secret, events, enabled, createdAt) VALUES (?, ?, NULL, ?, ?, 'whsec', ?, 1, ?)",
+  ).run(id, user.id, appId, url, JSON.stringify(events), Date.now());
+}
+
+const revokedAt = (url: string) => hooks.filter((hook) => hook.url === url && hook.event === "session.revoked");
+const sids = (hook: Delivery | undefined) => (hook?.data.sessions ?? []).map((session) => session.sid).sort();
 
 function exchange(token: string | null, init: { origin?: string; pk?: string } = {}) {
   const headers: Record<string, string> = {};
@@ -104,6 +117,27 @@ describe("POST /api/pub/apps/:pk/token", () => {
     h.sqlite.prepare("DELETE FROM session WHERE id = ?").run(session.id);
     expect((await exchange(session.token)).status).toBe(401);
   });
+
+  it("slides the session's expiry like get-session, for apps that only exchange", async () => {
+    const session = await h.createSession(user.id, { appId: app.id });
+    const stale = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+    const soon = new Date(Date.now() + 3600 * 1000).toISOString();
+    h.sqlite.prepare("UPDATE session SET updatedAt = ?, expiresAt = ? WHERE id = ?").run(stale, soon, session.id);
+    expect((await exchange(session.token)).status).toBe(200);
+    await h.settle();
+    const row = h.sqlite.prepare("SELECT expiresAt FROM session WHERE id = ?").get(session.id) as { expiresAt: string };
+    expect(Date.parse(row.expiresAt)).toBeGreaterThan(Date.parse(soon));
+  });
+
+  it("rate-limits one session's exchanges", async () => {
+    const session = await h.createSession(user.id, { appId: app.id });
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) statuses.push((await exchange(session.token)).status);
+    expect(statuses.slice(0, 30).every((status) => status === 200)).toBe(true);
+    const limited = await exchange(session.token);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBeTruthy();
+  });
 });
 
 describe("session.revoked webhook", () => {
@@ -118,7 +152,7 @@ describe("session.revoked webhook", () => {
     await h.settle();
     expect(hooks).toContainEqual(expect.objectContaining({
       event: "session.revoked",
-      data: expect.objectContaining({ userId: user.id, sessions: [{ sid: session.id, appId: app.id }] }),
+      data: expect.objectContaining({ reason: "signed_out", sessions: [{ sid: session.id, userId: user.id, appId: app.id }] }),
     }));
   });
 
@@ -133,7 +167,53 @@ describe("session.revoked webhook", () => {
     await h.settle();
     expect(hooks).toContainEqual(expect.objectContaining({
       event: "session.revoked",
-      data: expect.objectContaining({ userId: user.id, reason: "signed_out", sessions: [{ sid: session.id, appId: null }] }),
+      data: expect.objectContaining({ reason: "signed_out", sessions: [{ sid: session.id, userId: user.id, appId: null }] }),
     }));
+  });
+
+  it("sends each app only its own sessions, and a bulk revoke as one delivery", async () => {
+    addEndpoint("wh_app", APP_HOOK_URL, ["*"], app.id);
+    addEndpoint("wh_star", STAR_HOOK_URL, ["*"], null);
+    const kova = await h.createSession(user.id);
+    const mine = await h.createSession(user.id, { appId: app.id });
+    const theirs = await h.createSession(user.id, { appId: h.createApp().id });
+
+    const response = await h.fetch("/api/auth/revoke-sessions", {
+      method: "POST",
+      headers: { cookie: kova.cookie, origin: TEST_AUTH_URL, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(response.status).toBe(200);
+    await h.settle();
+
+    // Platform endpoint that names the event: every session, in one delivery.
+    expect(revokedAt(HOOK_URL)).toHaveLength(1);
+    expect(sids(revokedAt(HOOK_URL)[0])).toEqual([kova.id, mine.id, theirs.id].sort());
+    // The app's endpoint: its own session only.
+    expect(revokedAt(APP_HOOK_URL)).toHaveLength(1);
+    expect(revokedAt(APP_HOOK_URL)[0]!.data.sessions).toEqual([{ sid: mine.id, userId: user.id, appId: app.id }]);
+    // "*" on a platform endpoint does not cover session.revoked.
+    expect(revokedAt(STAR_HOOK_URL)).toEqual([]);
+  });
+
+  it("fires for Better Auth's revoke-other-sessions and drops get-session's cached read", async () => {
+    const kova = await h.createSession(user.id);
+    const appSession = await h.createSession(user.id, { appId: app.id });
+    const bearer = { authorization: `Bearer ${appSession.token}`, "x-publishable-key": app.publishableKey };
+    expect(await (await h.fetch("/api/auth/get-session", { headers: bearer })).json()).not.toBeNull();
+
+    const response = await h.fetch("/api/auth/revoke-other-sessions", {
+      method: "POST",
+      headers: { cookie: kova.cookie, origin: TEST_AUTH_URL, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(response.status).toBe(200);
+    await h.settle();
+
+    expect(h.sqlite.prepare("SELECT id FROM session WHERE id = ?").get(appSession.id)).toBeUndefined();
+    expect(revokedAt(HOOK_URL)).toHaveLength(1);
+    expect(revokedAt(HOOK_URL)[0]!.data).toMatchObject({ reason: "revoked", sessions: [{ sid: appSession.id, userId: user.id, appId: app.id }] });
+    // Same isolate: the 30 s cache must not vouch for the deleted session.
+    expect(await (await h.fetch("/api/auth/get-session", { headers: bearer })).json()).toBeNull();
   });
 });

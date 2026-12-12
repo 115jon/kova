@@ -22,7 +22,7 @@ import {
   setRequireMFA,
 } from "../org-settings";
 import { deliverEvent } from "../webhook";
-import { notifySessionsEnded, sessionsMatching } from "../lib/session-events";
+import { endSessions } from "../lib/session-events";
 
 const adminRouter = new Hono<{ Bindings: Env }>();
 
@@ -509,13 +509,9 @@ adminRouter.delete("/sessions/:sessionId", async (c) => {
     return Response.json({ error: "Cannot revoke current session" }, { status: 400 });
   }
 
-  const ended = await sessionsMatching(env.DB, "id = ?", sessionId);
-  const result = await env.DB.prepare(`DELETE FROM session WHERE id = ?`)
-    .bind(sessionId)
-    .run();
-  await notifySessionsEnded(env.DB, ended, "revoked");
+  const ended = await endSessions(env.DB, { id: sessionId }, "revoked");
 
-  return Response.json({ success: true, revokedCount: result.meta?.changes ?? 0 });
+  return Response.json({ success: true, revokedCount: ended.length });
 });
 
 // ── Bulk revoke other sessions ────────────────────────────────────────────────
@@ -543,11 +539,7 @@ adminRouter.post("/sessions/revoke-all-others", async (c) => {
   }
 
   const nowMs = Date.now();
-  const ended = await sessionsMatching(env.DB, `id != ? AND ${sessionExpiresAtMs()} > ?`, exceptSessionId, nowMs);
-  const result = await env.DB.prepare(`DELETE FROM session WHERE id != ? AND ${sessionExpiresAtMs()} > ?`)
-    .bind(exceptSessionId, nowMs)
-    .run();
-  await notifySessionsEnded(env.DB, ended, "revoked");
+  const revokedCount = (await endSessions(env.DB, { allLiveExcept: exceptSessionId, now: nowMs }, "revoked")).length;
 
   await logAudit(env.DB, {
     userId: session.user.id,
@@ -557,16 +549,16 @@ adminRouter.post("/sessions/revoke-all-others", async (c) => {
     action: "session.revokeAll",
     ipAddress: request.headers.get("CF-Connecting-IP"),
     userAgent: request.headers.get("User-Agent"),
-    metadata: { revokedCount: result.meta?.changes ?? 0 },
+    metadata: { revokedCount },
   }).catch(() => { });
   deliverEvent(env.DB, "session.revokeAll", {
     userId: session.user.id,
     actorName: session.user.name ?? null,
     actorEmail: session.user.email,
-    revokedCount: result.meta?.changes ?? 0,
+    revokedCount,
   }).catch(() => { });
 
-  return Response.json({ success: true, revokedCount: result.meta?.changes ?? 0 });
+  return Response.json({ success: true, revokedCount });
 });
 
 // ── Org Settings ──────────────────────────────────────────────────────────────
