@@ -8,6 +8,9 @@
  *         TTL: ORIGIN_CACHE_TTL_SECONDS (60 s).  Written on every D1 miss.
  *         Eliminates repeated D1 reads for the same origin across requests
  *         within the TTL window — critical for CORS preflight performance.
+ *         A stale memory copy is served while it refreshes in the
+ *         background, for at most ORIGIN_CACHE_MAX_STALE_MS (cachedDecision).
+ *         Static first-party origins (Tier 2) skip it: they need no I/O.
  *
  * Tier 1  Publishable-key D1 lookup (actual requests only)
  *         X-Publishable-Key header is present on the real fetch but NOT on
@@ -51,6 +54,7 @@ import {
   isOriginAllowed,
 } from "../applications";
 import { setAppId } from "../lib/app-context";
+import { inBackground } from "../lib/background";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -67,7 +71,17 @@ const ORIGIN_CACHE_TTL_SECONDS = 60;
  */
 const CACHE_KEY_PREFIX = "cors:origin:";
 const PK_CACHE_KEY_PREFIX = "cors:pk-origin:";
-const memoryOriginCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+/**
+ * Longest an isolate serves a decision without a completed refresh, counted
+ * from when it was decided. A removed origin stays allowed at most this long
+ * on an isolate that keeps seeing it.
+ */
+export const ORIGIN_CACHE_MAX_STALE_MS = 10 * 60 * 1000;
+const ORIGIN_MEMORY_CACHE_MAX_ENTRIES = 1_000;
+const memoryOriginCache = new Map<
+  string,
+  { allowed: boolean; freshUntil: number; staleUntil: number; refreshing: boolean }
+>();
 
 // ── Static origin allowlist ────────────────────────────────────────────────────
 //
@@ -202,71 +216,77 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 
-// ── KV cache helpers ──────────────────────────────────────────────────────────
+// ── Decision cache ────────────────────────────────────────────────────────────
 
 /**
- * Read the cached CORS decision for `origin` from KV.
- * Returns `true` if cached-allowed, `false` if cached-denied, `null` on miss.
+ * The decision for one cache key: the isolate's memory copy, then KV, then
+ * `decide` (D1). Past ORIGIN_CACHE_TTL_SECONDS a memory copy is stale: it is
+ * still served, and refreshed in the background, until
+ * ORIGIN_CACHE_MAX_STALE_MS from when it was decided. Past that, or with no
+ * copy, the request waits for the refresh. `decide` returning null means
+ * "no decision" (an unknown publishable key): nothing is cached.
  */
-async function kvGetOrigin(
+async function cachedDecision(
   kv: KVNamespace,
-  origin: string,
-  publishableKey?: string | null
+  key: string,
+  decide: () => Promise<boolean | null>,
+  now = Date.now()
 ): Promise<boolean | null> {
-  const key = publishableKey
-    ? `${PK_CACHE_KEY_PREFIX}${publishableKey}:${origin}`
-    : `${CACHE_KEY_PREFIX}${origin}`;
   const cached = memoryOriginCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.allowed;
-  if (cached) memoryOriginCache.delete(key);
+  if (cached && now < cached.freshUntil) return cached.allowed;
+  if (cached && now < cached.staleUntil) {
+    if (!cached.refreshing) {
+      cached.refreshing = true;
+      void inBackground(
+        refreshDecision(kv, key, decide).finally(() => { cached.refreshing = false; }),
+        "cors cache refresh",
+      );
+    }
+    return cached.allowed;
+  }
+  return refreshDecision(kv, key, decide);
+}
 
+async function refreshDecision(
+  kv: KVNamespace,
+  key: string,
+  decide: () => Promise<boolean | null>
+): Promise<boolean | null> {
   const value = await kv.get(key).catch(() => null);
   if (value === "1" || value === "0") {
-    const allowed = value === "1";
-    memoryOriginCache.set(key, {
-      allowed,
-      expiresAt: Date.now() + ORIGIN_CACHE_TTL_SECONDS * 1000,
-    });
-    return allowed;
+    rememberDecision(key, value === "1");
+    return value === "1";
   }
-  return null; // cache miss
+  const allowed = await decide();
+  if (allowed === null) {
+    memoryOriginCache.delete(key);
+    return null;
+  }
+  rememberDecision(key, allowed);
+  kv.put(key, allowed ? "1" : "0", { expirationTtl: ORIGIN_CACHE_TTL_SECONDS }).catch(() => {
+    /* non-fatal — best-effort cache warm */
+  });
+  return allowed;
 }
 
-/**
- * Write the CORS decision for `origin` to KV with a 60-second TTL.
- * Fire-and-forget: CORS headers must not be blocked on a KV write.
- */
-function kvPutOrigin(kv: KVNamespace, origin: string, allowed: boolean): void {
-  memoryOriginCache.set(`${CACHE_KEY_PREFIX}${origin}`, {
+function rememberDecision(key: string, allowed: boolean, now = Date.now()): void {
+  memoryOriginCache.delete(key); // re-insert at the back: oldest-first eviction
+  while (memoryOriginCache.size >= ORIGIN_MEMORY_CACHE_MAX_ENTRIES) {
+    const oldest = memoryOriginCache.keys().next().value;
+    if (oldest === undefined) break;
+    memoryOriginCache.delete(oldest);
+  }
+  memoryOriginCache.set(key, {
     allowed,
-    expiresAt: Date.now() + ORIGIN_CACHE_TTL_SECONDS * 1000,
+    freshUntil: now + ORIGIN_CACHE_TTL_SECONDS * 1000,
+    staleUntil: now + ORIGIN_CACHE_MAX_STALE_MS,
+    refreshing: false,
   });
-  kv
-    .put(`${CACHE_KEY_PREFIX}${origin}`, allowed ? "1" : "0", {
-      expirationTtl: ORIGIN_CACHE_TTL_SECONDS,
-    })
-    .catch(() => {
-      /* non-fatal — best-effort cache warm */
-    });
 }
 
-function kvPutPublishableKeyOrigin(
-  kv: KVNamespace,
-  publishableKey: string,
-  origin: string,
-  allowed: boolean
-): void {
-  memoryOriginCache.set(`${PK_CACHE_KEY_PREFIX}${publishableKey}:${origin}`, {
-    allowed,
-    expiresAt: Date.now() + ORIGIN_CACHE_TTL_SECONDS * 1000,
-  });
-  kv
-    .put(`${PK_CACHE_KEY_PREFIX}${publishableKey}:${origin}`, allowed ? "1" : "0", {
-      expirationTtl: ORIGIN_CACHE_TTL_SECONDS,
-    })
-    .catch(() => {
-      /* non-fatal — best-effort cache warm */
-    });
+/** Test hook: forget every in-memory decision. */
+export function forgetCorsDecisions(): void {
+  memoryOriginCache.clear();
 }
 
 // ── Core origin resolution ────────────────────────────────────────────────────
@@ -288,11 +308,6 @@ export async function resolveOrigin(
   const origin = request.headers.get("Origin") ?? "";
   if (!origin) return "";
 
-  // ── Tier 0: KV cache ─────────────────────────────────────────────────────
-  const globalCached = request.headers.get("X-Publishable-Key") ? null : await kvGetOrigin(kv, origin);
-  if (globalCached === true) return origin;
-  if (globalCached === false) return "";
-
   // ── Tier 1: publishable-key D1 lookup ────────────────────────────────────
   //
   // X-Publishable-Key is present on actual API requests but NOT on OPTIONS
@@ -301,40 +316,40 @@ export async function resolveOrigin(
   // succeeds).  When present we can short-circuit to a single-row D1 read.
   const pk = request.headers.get("X-Publishable-Key");
   if (pk) {
-    const cached = await kvGetOrigin(kv, origin, pk);
-    if (cached === true) return origin;
-    if (cached === false) return "";
-
-    const app = await getApplicationByPublishableKeyCached(db, pk).catch(() => null);
-    if (app) {
-      // Key resolved — apply per-app policy; cache the decision either way.
+    const decided = await cachedDecision(kv, `${PK_CACHE_KEY_PREFIX}${pk}:${origin}`, async () => {
+      const app = await getApplicationByPublishableKeyCached(db, pk).catch(() => null);
+      if (!app) return null; // Key not found in DB — fall through below.
       const allowed = isOriginAllowed(app, origin);
-      kvPutPublishableKeyOrigin(kv, pk, origin, allowed);
       // Store app_id on the Request so databaseHooks in auth.ts can access it.
       if (allowed) setAppId(request, app.id);
-      return allowed ? origin : "";
-    }
-    // Key not found in DB — fall through to static + global checks.
+      return allowed;
+    });
+    if (decided !== null) return decided ? origin : "";
   }
 
-  // ── Tier 2: static first-party origins ───────────────────────────────────
-  if (staticOrigins(env).has(origin)) {
-    kvPutOrigin(kv, origin, true);
-    return origin;
-  }
+  // ── Tier 2: static first-party origins (zero I/O) ────────────────────────
+  if (staticOrigins(env).has(origin)) return origin;
 
-  // ── Tier 3: full application-table scan (the preflight path) ─────────────
-  //
-  // Origins are stored as a newline-delimited (char(10)) text column.
-  // We use SQLite's `char(10)` function — NOT the string literal `'\n'` —
-  // to produce the actual newline byte (0x0A).  Using `'\n'` in a SQLite
-  // string literal yields the two-character sequence backslash + n, which
-  // will NOT match the stored newline byte and causes silent false-negatives.
-  //
-  // The `instr(haystack, needle)` function returns the 1-based index of the
-  // first occurrence of needle in haystack, or 0 if not found.  Wrapping
-  // both sides in char(10) ensures we match whole tokens, not substrings
-  // (e.g., `https://example.com` cannot match `https://evil-example.com`).
+  // ── Tier 0 + 3: cached decision, else the application-table scan ─────────
+  const allowed = await cachedDecision(kv, `${CACHE_KEY_PREFIX}${origin}`, () => originIsRegistered(db, origin));
+  return allowed ? origin : "";
+}
+
+/**
+ * Tier 3: whether any app lists `origin` (the preflight path).
+ *
+ * Origins are stored as a newline-delimited (char(10)) text column. We use
+ * SQLite's `char(10)` function — NOT the string literal `'\n'` — to produce
+ * the actual newline byte (0x0A). Using `'\n'` in a SQLite string literal
+ * yields the two-character sequence backslash + n, which will NOT match the
+ * stored newline byte and causes silent false-negatives.
+ *
+ * `instr(haystack, needle)` returns the 1-based index of the first
+ * occurrence of needle in haystack, or 0 if not found. Wrapping both sides in
+ * char(10) matches whole tokens, not substrings (`https://example.com` cannot
+ * match `https://evil-example.com`).
+ */
+async function originIsRegistered(db: D1Database, origin: string): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT id
@@ -348,10 +363,7 @@ export async function resolveOrigin(
     .bind(origin)
     .first<{ id: string }>()
     .catch(() => null);
-
-  const allowed = row !== null;
-  kvPutOrigin(kv, origin, allowed);
-  return allowed ? origin : "";
+  return row !== null;
 }
 
 // ── Credentials ───────────────────────────────────────────────────────────────
