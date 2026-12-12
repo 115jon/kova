@@ -30,7 +30,6 @@
 // ============================================================================
 
 import { Hono } from "hono";
-import startHandler from "@tanstack/react-start/server-entry";
 import { AppCounter } from "./do/app-counter";
 import { purgeExpiredAuditLogs } from "./lib/audit-retention";
 import { envForHost } from "./lib/auth-hosts";
@@ -362,7 +361,13 @@ export async function runScheduledMaintenance(env: Pick<Env, "DB"> & Partial<Pic
   }
 }
 
-const worker = createWorker((request) => startHandler.fetch(request));
+// The TanStack Start (dashboard SSR) graph loads on the first request that
+// needs it, so a cold isolate serving /api/* never evaluates it.
+let startHandler: Promise<{ fetch(request: Request): Response | Promise<Response> }> | undefined;
+const worker = createWorker(async (request) => {
+  startHandler ??= import("@tanstack/react-start/server-entry").then((module) => module.default);
+  return (await startHandler).fetch(request);
+});
 
 export default worker;
 
