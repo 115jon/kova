@@ -3,7 +3,7 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { withCloudflare } from "better-auth-cloudflare";
 import { forgetCachedSessions } from "./lib/session-read";
-import { userProfileChanged } from "./lib/user-events";
+import { noteUserBeingDeleted, userDeleted, userProfileChanged } from "./lib/user-events";
 import { notifySessionsEnded } from "./lib/session-events";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -551,9 +551,12 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
             delete: {
               // Apps drop the user's data and deny-list its app JWTs
               // (lib/app-jwt); the session rows go through session.delete.
+              // Only the user's apps hear of it (lib/user-events).
+              before: async (user: { id: string }) => {
+                await noteUserBeingDeleted(env.DB, user.id);
+              },
               after: async (user: { id: string }) => {
-                forgetCachedSessions(env.DB, { userId: user.id });
-                await inBackground(deliverEvent(env.DB, "user.deleted", { userId: user.id }), "user.deleted webhook");
+                await userDeleted(env.DB, user.id);
               },
             },
           },

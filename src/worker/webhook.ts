@@ -284,6 +284,43 @@ export async function deliverSessionsRevoked(
   await Promise.allSettled(deliveries);
 }
 
+/**
+ * A per-user event (user.updated, user.deleted) carries the user's profile,
+ * so it reaches only: an app's endpoint (app_id set, subscribed to the event
+ * or "*") when the user belongs to that app (`appIds`), and a platform
+ * endpoint (no app_id, no orgId) that lists the event by name.
+ */
+export async function deliverUserEvent(
+  db: D1Database,
+  event: AuditAction,
+  data: Record<string, unknown>,
+  appIds: readonly string[],
+): Promise<void> {
+  const result = await db
+    .prepare(`SELECT * FROM webhook_endpoint WHERE enabled = 1`)
+    .all<WebhookEndpoint>()
+    .catch(() => ({ results: [] as WebhookEndpoint[] }));
+  const targets = (result.results ?? []).filter((ep) => {
+    let events: string[] = [];
+    try {
+      events = JSON.parse(ep.events) as string[];
+    } catch {
+      return false;
+    }
+    if (ep.app_id) return (events.includes("*") || events.includes(event)) && appIds.includes(ep.app_id);
+    return ep.orgId === null && events.includes(event);
+  });
+  if (!targets.length) return;
+  const now = Date.now();
+  const payloadBody = JSON.stringify({
+    id: `${now}_${crypto.randomUUID()}`,
+    event,
+    timestamp: now,
+    data,
+  } satisfies WebhookPayload);
+  await Promise.allSettled(targets.map((ep) => sendAndRecord(db, ep, payloadBody)));
+}
+
 /** Delivers one signed payload to one endpoint and records the outcome. */
 async function sendAndRecord(db: D1Database, ep: WebhookEndpoint, payloadBody: string): Promise<void> {
   // Reconstruct the raw secret for signing: we stored the hash, but we

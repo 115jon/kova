@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_JWT_TTL_SECONDS } from "../../lib/app-jwt";
+import { noteUserBeingDeleted, userDeleted } from "../../lib/user-events";
 import { createHarness, TEST_AUTH_URL, verifyRs256, type Harness } from "../../test-support/auth-harness";
 
 const ORIGIN = "https://meet.example";
@@ -224,6 +225,7 @@ describe("user.updated webhook", () => {
 
   it("sends the profile snapshot when Better Auth updates the user", async () => {
     addEndpoint("wh_profile", PROFILE_HOOK_URL, ["user.updated"], app.id);
+    await h.createSession(user.id, { appId: app.id }); // the user belongs to the app
     const session = await h.createSession(user.id);
     const response = await h.fetch("/api/auth/update-user", {
       method: "POST",
@@ -239,6 +241,7 @@ describe("user.updated webhook", () => {
 
   it("sends image: null when the avatar is removed", async () => {
     addEndpoint("wh_profile", PROFILE_HOOK_URL, ["user.updated"], app.id);
+    await h.createSession(user.id, { appId: app.id });
     const session = await h.createSession(user.id);
     const response = await h.fetch("/api/user/avatar", { method: "DELETE", headers: { cookie: session.cookie, origin: TEST_AUTH_URL } });
     expect(response.status).toBe(200);
@@ -246,5 +249,34 @@ describe("user.updated webhook", () => {
     const data = updatesAt().at(-1)?.data;
     expect(data).toMatchObject({ userId: user.id, name: "Ada Lovelace" });
     expect(data).toHaveProperty("image", null);
+  });
+  it("reaches only the apps the user belongs to, and platform endpoints that name it", async () => {
+    const STAR_URL = "https://hooks.example/profile-star";
+    const NAMED_URL = "https://hooks.example/profile-named";
+    addEndpoint("wh_profile", PROFILE_HOOK_URL, ["*"], app.id);
+    addEndpoint("wh_star", STAR_URL, ["*"], null);
+    addEndpoint("wh_named", NAMED_URL, ["user.updated"], null);
+    const session = await h.createSession(user.id); // a Kova session only: not in the app
+    const response = await h.fetch("/api/user/avatar", { method: "DELETE", headers: { cookie: session.cookie, origin: TEST_AUTH_URL } });
+    expect(response.status).toBe(200);
+    await h.settle();
+    expect(updatesAt()).toEqual([]);
+    expect(hooks.filter((hook) => hook.url === STAR_URL && hook.event === "user.updated")).toEqual([]);
+    expect(hooks.filter((hook) => hook.url === NAMED_URL && hook.event === "user.updated")).toHaveLength(1);
+  });
+
+  it("sends user.deleted to the apps the user belonged to before the delete", async () => {
+    addEndpoint("wh_profile", PROFILE_HOOK_URL, ["user.deleted"], app.id);
+    const other = h.createApp();
+    const OTHER_URL = "https://hooks.example/other-app";
+    addEndpoint("wh_other", OTHER_URL, ["*"], other.id);
+    await h.createSession(user.id, { appId: app.id });
+    await noteUserBeingDeleted(h.db, user.id);
+    h.sqlite.prepare("DELETE FROM session WHERE userId = ?").run(user.id);
+    h.sqlite.prepare('DELETE FROM "user" WHERE id = ?').run(user.id);
+    await userDeleted(h.db, user.id);
+    await h.settle();
+    expect(hooks.filter((hook) => hook.url === PROFILE_HOOK_URL && hook.event === "user.deleted").map((hook) => hook.data)).toEqual([{ userId: user.id }]);
+    expect(hooks.filter((hook) => hook.url === OTHER_URL)).toEqual([]);
   });
 });
