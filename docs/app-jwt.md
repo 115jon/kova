@@ -83,6 +83,10 @@ Deliveries are signed like every Kova webhook: `X-Webhook-Signature: sha256=<hex
 
 Account deletion also sends `user.deleted` with `{ userId }`; deny every JWT whose `sub` matches.
 
+## Profile sync: `user.updated`
+
+Any change to a user row sends `user.updated` with a full snapshot: `{ userId, name, username, image, emailVerified }`. That covers Better Auth's update-user, admin edits, and avatar upload or removal. `image: null` means the avatar was removed. The event also fires on writes that touch no profile field (a role change), so upsert it.
+
 Delivery is best effort: 3 attempts, then the event is dropped. The 300 s lifetime bounds how long a missed event matters.
 
 ## get-session is still there

@@ -217,3 +217,34 @@ describe("session.revoked webhook", () => {
     expect(await (await h.fetch("/api/auth/get-session", { headers: bearer })).json()).toBeNull();
   });
 });
+
+describe("user.updated webhook", () => {
+  const PROFILE_HOOK_URL = "https://hooks.example/profile";
+  const updatesAt = () => hooks.filter((hook) => hook.url === PROFILE_HOOK_URL && hook.event === "user.updated");
+
+  it("sends the profile snapshot when Better Auth updates the user", async () => {
+    addEndpoint("wh_profile", PROFILE_HOOK_URL, ["user.updated"], app.id);
+    const session = await h.createSession(user.id);
+    const response = await h.fetch("/api/auth/update-user", {
+      method: "POST",
+      headers: { cookie: session.cookie, origin: TEST_AUTH_URL, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Ada King" }),
+    });
+    expect(response.status).toBe(200);
+    await h.settle();
+    const data = updatesAt().at(-1)?.data;
+    expect(data).toMatchObject({ userId: user.id, name: "Ada King", image: "https://cdn.example/ada.png", emailVerified: true });
+    expect(Object.keys(data ?? {}).sort()).toEqual(["emailVerified", "image", "name", "userId", "username"]);
+  });
+
+  it("sends image: null when the avatar is removed", async () => {
+    addEndpoint("wh_profile", PROFILE_HOOK_URL, ["user.updated"], app.id);
+    const session = await h.createSession(user.id);
+    const response = await h.fetch("/api/user/avatar", { method: "DELETE", headers: { cookie: session.cookie, origin: TEST_AUTH_URL } });
+    expect(response.status).toBe(200);
+    await h.settle();
+    const data = updatesAt().at(-1)?.data;
+    expect(data).toMatchObject({ userId: user.id, name: "Ada Lovelace" });
+    expect(data).toHaveProperty("image", null);
+  });
+});

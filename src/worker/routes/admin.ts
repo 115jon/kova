@@ -22,6 +22,7 @@ import {
   setRequireMFA,
 } from "../org-settings";
 import { deliverEvent } from "../webhook";
+import { userProfileChanged } from "../lib/user-events";
 import { endSessions } from "../lib/session-events";
 
 const adminRouter = new Hono<{ Bindings: Env }>();
@@ -249,6 +250,7 @@ adminRouter.post("/users/:userId/avatar", async (c) => {
   await env.DB.prepare(`UPDATE "user" SET image = ?, updatedAt = ? WHERE id = ?`)
     .bind(imageUrl, Date.now(), targetUserId)
     .run();
+  await userProfileChanged(env.DB, targetUserId);
 
   if (oldTargetImage && oldTargetImage.startsWith(env.CDN_URL)) {
     const oldKey = oldTargetImage.replace(`${env.CDN_URL}/`, "").split("?")[0];
@@ -277,6 +279,7 @@ adminRouter.post("/users/:userId/avatar", async (c) => {
     actorEmail: session.user.email,
     targetId: targetUserId,
     targetLabel: targetUser.email,
+    imageUrl,
   }).catch(() => { });
 
   return Response.json({ imageUrl });

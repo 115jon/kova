@@ -3,6 +3,7 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { withCloudflare } from "better-auth-cloudflare";
 import { forgetCachedSessions } from "./lib/session-read";
+import { userProfileChanged } from "./lib/user-events";
 import { notifySessionsEnded } from "./lib/session-events";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -541,10 +542,10 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
               },
             },
             update: {
-              // get-session caches app sessions with their user (lib/session-read);
-              // a role, email, profile or ban change shows on the next read here.
+              // Drops cached session reads (lib/session-read) and sends apps
+              // the user.updated snapshot (lib/user-events).
               after: async (user: { id: string }) => {
-                forgetCachedSessions(env.DB, { userId: user.id });
+                await userProfileChanged(env.DB, user.id);
               },
             },
             delete: {

@@ -19,6 +19,7 @@
 
 import { Hono } from "hono";
 import { endSessions } from "../../lib/session-events";
+import { userProfileChanged } from "../../lib/user-events";
 import { createAuth } from "../../auth";
 import { sessionExpiresAtMs } from "../../lib/app-session";
 import { hasAdminRole } from "../../lib/roles";
@@ -370,6 +371,7 @@ appUsersRouter.post("/:userId/avatar", async (c) => {
   }
 
   await c.env.DB.prepare(`UPDATE "user" SET image = ?, updatedAt = ? WHERE id = ?`).bind(imageUrl, Date.now(), userId).run();
+  await userProfileChanged(c.env.DB, userId);
 
   return Response.json({ imageUrl });
 });
@@ -395,6 +397,7 @@ appUsersRouter.delete("/:userId/avatar", async (c) => {
   }
 
   await c.env.DB.prepare(`UPDATE "user" SET image = NULL, updatedAt = ? WHERE id = ?`).bind(Date.now(), userId).run();
+  await userProfileChanged(c.env.DB, userId);
   return Response.json({ ok: true });
 });
 

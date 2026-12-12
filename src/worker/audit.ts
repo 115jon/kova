@@ -25,6 +25,7 @@ export type AuditAction =
   | "user.avatarUpdated"        // user or admin changed the profile photo
   | "user.wallpaperUpdated"     // user set, replaced, or cleared their wallpaper
   | "user.fieldsUpdated"        // additional metadata fields updated (self or admin)
+  | "user.updated"              // profile snapshot for apps (webhook only, lib/user-events)
   | "user.deleted"              // the account was deleted (webhook only)
   // Two-factor
   | "twoFactor.enabled"

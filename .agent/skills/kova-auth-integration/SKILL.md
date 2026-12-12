@@ -465,7 +465,7 @@ const event = JSON.parse(rawBody) as { event: string; data: { userId?: string; i
 
 Always verify the raw request body before parsing. Make webhook handlers idempotent and tolerate duplicate delivery. Webhooks update local projections; they do not replace request-time authorization.
 
-Session events: `session.revoked` carries `{ reason, sessions: [{ sid, userId, appId }] }` whenever sessions end other than by expiry (sign-out, revoke, ban, lock). An endpoint registered with an `appId` receives only that app's sessions; a platform endpoint receives them only when it lists `session.revoked` by name. `user.deleted` carries `{ userId }`. Apps that verify app access tokens locally use these to deny-list `sid`s.
+Session events: `session.revoked` carries `{ reason, sessions: [{ sid, userId, appId }] }` whenever sessions end other than by expiry (sign-out, revoke, ban, lock). An endpoint registered with an `appId` receives only that app's sessions; a platform endpoint receives them only when it lists `session.revoked` by name. `user.deleted` carries `{ userId }`. `user.updated` carries a full profile snapshot `{ userId, name, username, image, emailVerified }` on any user change (`image: null` = avatar removed); upsert it. Apps that verify app access tokens locally use these to deny-list `sid`s.
 
 ## Security Rules
 
