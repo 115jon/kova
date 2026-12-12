@@ -35,7 +35,7 @@ const FLOWS = [
       { actor: "Your app", action: "Reads it with the SDK" },
     ],
     values: [
-      { figure: "7", unit: "days", note: "An app session lasts." },
+      { figure: "30", unit: "days", note: "An app session lasts, renewed while in use." },
       { figure: "5", unit: "minutes", note: "A session cookie is cached before Kova checks again." },
       { figure: "10", unit: "minutes", note: "A magic link stays valid." },
     ],
@@ -43,7 +43,7 @@ const FLOWS = [
   {
     id: "webhook",
     name: "Webhook delivery",
-    summary: "Your backend hears about sign-ins and account events.",
+    summary: "Your backend hears about Kova sign-ins and account events.",
     stops: [
       { actor: "Kova", action: "Records an event" },
       { actor: "Kova", action: "Signs the body" },

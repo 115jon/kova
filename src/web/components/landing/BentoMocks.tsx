@@ -53,7 +53,7 @@ export function DeviceCodeMock() {
       <div className="home-term home-term-mini home-ink">
         <pre className="home-term-body">
           <span className="tok-dim">$ </span>ledger login{"\n"}
-          <span className="tok-dim">Enter this code at </span><span className="tok-accent">auth.example.com/device</span>{"\n\n"}
+          <span className="tok-dim">Enter this code at </span><span className="tok-accent">ledger.auth.example.com/device</span>{"\n\n"}
           <span className="home-term-code">WDJB-MJHT</span>
         </pre>
       </div>
@@ -137,10 +137,10 @@ export function WebhooksMock() {
 
 const EVENTS = [
   { action: "user.signIn", who: "dana@example.com", detail: "Signed in with a passkey" },
-  { action: "member.invited", who: "imani@example.com", detail: "Invited kai@example.com as Member" },
+  { action: "app.signIn", who: "imani@example.com", detail: "Signed in to Ledger" },
   { action: "session.revoked", who: "dana@example.com", detail: "Ended a session on another device" },
-  { action: "apiKey.created", who: "imani@example.com", detail: "Key ending in 4f2a" },
-  { action: "twoFactor.enabled", who: "noor@example.com", detail: "Authenticator app" },
+  { action: "app.consentGranted", who: "imani@example.com", detail: "Allowed Ledger CLI to sign in" },
+  { action: "security.signInAlertSent", who: "noor@example.com", detail: "Alert sent for a new device" },
   { action: "org.updated", who: "dana@example.com", detail: "Renamed to Ledger Inc" },
 ] as const;
 const AGES = ["Just now", "2 min ago", "9 min ago", "14 min ago"] as const;
@@ -233,7 +233,7 @@ export function SdkCode() {
         <span className="tok-dim">import</span> {"{ KovaAuthProvider, SignIn, useUser }"} <span className="tok-dim">from</span> <span className="tok-accent">"@115jon/kova-react"</span>;{"\n\n"}
         <span className="tok-dim">export function</span> App() {"{\n"}
         {"  "}<span className="tok-dim">return</span> ({"\n"}
-        {"    "}&lt;KovaAuthProvider publishableKey=<span className="tok-accent">"pk_live_9f2c41d7b3a8"</span>&gt;{"\n"}
+        {"    "}&lt;KovaAuthProvider publishableKey=<span className="tok-accent">"pk_live_9f2c41d7b3a8"</span> authUrl=<span className="tok-accent">"https://auth.example.com"</span>&gt;{"\n"}
         {"      "}&lt;Account /&gt;{"\n"}
         {"    "}&lt;/KovaAuthProvider&gt;{"\n"}
         {"  "});{"\n"}

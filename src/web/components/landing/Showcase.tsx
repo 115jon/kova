@@ -50,7 +50,7 @@ function SignInPanel() {
           <span className="home-well home-well-accent"><Fingerprint /></span>
           <div className="min-w-0">
             <p className="home-row-title">Use your passkey</p>
-            <p className="home-row-meta">auth.example.com</p>
+            <p className="home-row-meta">ledger.auth.example.com</p>
           </div>
         </div>
         <div className="home-passkey-account">
@@ -95,7 +95,7 @@ function DevicePanel() {
         <p className="home-term-bar">Terminal</p>
         <pre className="home-term-body">
           <span className="home-a-fade" style={stagger(0)}><span className="tok-dim">$ </span>ledger login{"\n\n"}</span>
-          <span className="home-a-fade" style={stagger(4)}>Open <span className="tok-accent">auth.example.com/device</span>{"\n"}and enter this code:{"\n\n"}</span>
+          <span className="home-a-fade" style={stagger(4)}>Open <span className="tok-accent">ledger.auth.example.com/device</span>{"\n"}and enter this code:{"\n\n"}</span>
           <span className="home-term-code home-a-fade" style={stagger(8)}>{USER_CODE}</span>{"\n\n"}
           <span className="home-term-status home-a-fade" style={stagger(11)}>
             {done
@@ -190,8 +190,8 @@ function UsersPanel() {
 // ── The wash, the tab notch and the panel ────────────────────────────────────
 
 const TABS = [
-  { id: "signin", label: "Sign in", address: "auth.example.com/sign-in", panel: SignInPanel },
-  { id: "device", label: "Device code", address: "auth.example.com/device", panel: DevicePanel },
+  { id: "signin", label: "Sign in", address: "ledger.auth.example.com/sign-in", panel: SignInPanel },
+  { id: "device", label: "Device code", address: "ledger.auth.example.com/device", panel: DevicePanel },
   { id: "dashboard", label: "Dashboard", address: "Kova dashboard", panel: UsersPanel },
 ] as const satisfies readonly { id: string; label: string; address: string; panel: () => ReactNode }[];
 

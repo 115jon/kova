@@ -24,7 +24,7 @@ const STANDARDS = [
   { icon: Terminal, label: "OAuth 2.0 device grant (RFC 8628)" },
   { icon: ShieldCheck, label: "OpenID Connect" },
   { icon: Webhook, label: "HMAC-SHA256 signed webhooks" },
-  { icon: Cookie, label: "HTTP-only session cookies" },
+  { icon: Cookie, label: "Revocable stored sessions" },
 ] as const;
 
 // Each figure is a default in the worker, not a measurement.
@@ -36,8 +36,8 @@ const FIGURES = [
     source: "RFC 8628",
   },
   {
-    figure: "7 days",
-    body: "How long an app session lasts. Sessions are stored, not just signed, so you can revoke one.",
+    figure: "30 days",
+    body: "How long an app session lasts, renewed while in use. Sessions are stored, not just signed, so you can revoke one.",
     scope: "Sessions",
     source: "Stored in D1",
   },
@@ -56,7 +56,7 @@ const STEPS: readonly { title: string; body: ReactNode }[] = [
   },
   {
     title: "Wrap your app in the provider.",
-    body: <>Pass the key to <code>KovaAuthProvider</code> from <code>@115jon/kova-react</code>.</>,
+    body: <>Pass the key and your Kova URL (<code>authUrl</code>) to <code>KovaAuthProvider</code> from <code>@115jon/kova-react</code>.</>,
   },
   {
     title: "People sign in on the hosted page.",
@@ -69,7 +69,7 @@ const SDK_PARTS = ["<SignIn>", "<SignUp>", "<UserButton>", "<OrgSwitcher>", "<Pr
 const FACTS = [
   { title: "Sessions you can revoke.", body: "Every session is a row in your database. End one from the dashboard and it stops working." },
   { title: "Keys that are safe in a browser.", body: "A publishable key only names the app. Origins and redirect URIs are checked against its allowlist." },
-  { title: "Every change is on record.", body: "Sign-ins, sign-outs, profile and password changes, organization updates, device approvals and revoked sessions go to the audit log with who and when." },
+  { title: "Every change is on record.", body: "Sign-ins and sign-outs, profile updates, password set, organization updates, device approvals, consent and revoked sessions go to the audit log with who and when." },
   { title: "Webhooks are signed.", body: "Each delivery carries an HMAC-SHA256 signature, so your backend can verify the body before parsing it." },
   { title: "Roles per organization.", body: "Owner, admin and member, with invitations by email. People switch between the organizations they belong to." },
   { title: "It runs in your account.", body: "One Worker with D1, KV, Queues and a Durable Object on Cloudflare. No auth vendor sits in the request path." },
@@ -110,8 +110,9 @@ const COMPARE = [
 const REQUIREMENTS = [
   { label: "Runtime", value: "Cloudflare Workers" },
   { label: "Storage", value: "D1, KV, Queues and a Durable Object" },
-  { label: "Email", value: "A mail sender you connect" },
-  { label: "Domain", value: "One you control" },
+  { label: "Email", value: "A Resend API key" },
+  { label: "Sign-in", value: "A Google OAuth client" },
+  { label: "Domain", value: "One you control, with wildcard DNS and certificate for app hosts" },
 ] as const;
 
 const INCLUDED = [
@@ -142,7 +143,7 @@ const FAQ: readonly FaqItem[] = [
   },
   {
     question: "How do I verify a session on my server?",
-    answer: "Forward the session to Kova's get-session endpoint from your backend and read the user it returns. Because sessions are stored, a revoked one fails that check.",
+    answer: "Send the session token as a Bearer header with X-Publishable-Key to get-session from your backend and read the user it returns. Because sessions are stored, a revoked one fails that check.",
   },
   {
     question: "How do I move off Kova?",
@@ -348,14 +349,14 @@ export function LandingPage() {
               <Reveal as="article" variant="scope" className="card home-bento-card is-3">
                 <div className="home-bento-copy">
                   <h3 className="text-title">Signed webhooks.</h3>
-                  <p className="text-body">Kova posts sign-in and account events to your endpoint and retries a failed delivery.</p>
+                  <p className="text-body">Kova posts its own sign-up, sign-in and sign-out events, plus a few account events, to your endpoint and retries a failed delivery.</p>
                 </div>
                 <WebhooksMock />
               </Reveal>
               <Reveal as="article" variant="scope" className="card home-bento-card is-2">
                 <div className="home-bento-copy">
                   <h3 className="text-title">An audit log that fills itself.</h3>
-                  <p className="text-body">Each event is kept with who did it and when.</p>
+                  <p className="text-body">Each event is kept with who did it and when, for one year.</p>
                 </div>
                 <AuditMock />
               </Reveal>
