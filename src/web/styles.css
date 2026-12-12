@@ -1169,7 +1169,6 @@ kbd {
 .filter-chip {
   align-items: center;
   background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
   color: var(--color-text);
   display: inline-flex;
@@ -1198,16 +1197,20 @@ kbd {
 .link-button {
   background: none;
   border: 0;
-  color: var(--color-accent-text);
+  color: var(--color-text);
   cursor: pointer;
   font: inherit;
   padding: 0;
   text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-hover) var(--ease-ui);
 }
-.link-button:hover { text-decoration: underline; }
+.link-button:hover { text-decoration-color: currentColor; }
 .audit-table tr.is-failure > td:first-child { box-shadow: inset 2px 0 0 var(--color-danger-text); }
-.audit-expand svg { transition: transform var(--dur-hover) var(--ease); }
+.audit-expand svg { transition: transform var(--dur-hover) var(--ease-ui); }
 .audit-table tr.is-open .audit-expand svg { transform: rotate(180deg); }
 .audit-table tr.is-open > td { border-block-end-color: transparent; }
 .audit-table tr.audit-detail-row > td { background: var(--color-surface-raised); padding: 0; }

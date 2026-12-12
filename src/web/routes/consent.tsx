@@ -1,10 +1,11 @@
 import { AppLogo } from "@/components/AppLogo";
 import { KovaLogo } from "@/components/KovaLogo";
+import { PendingButton, Skeleton, SkeletonGroup } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useSession } from "@/lib/auth-client";
 import { buildSignInReturnPath } from "@/lib/sign-in-redirect";
-import { createFileRoute } from "@tanstack/react-router";
-import { AlertCircle, Shield } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -126,87 +127,103 @@ function ConsentPage() {
   const appName = info?.app.name ?? "This app";
 
   return (
-    <main className="center-screen">
-      <div className="card public-card stack" style={{ textAlign: "center" }}>
-        <div className="row" style={{ justifyContent: "center", gap: 12 }}>
-          <KovaLogo size={40} />
+    <div className="app-auth-shell is-kova">
+      <header className="app-auth-brand">
+        <Link to="/" aria-label="Kova home">
+          <KovaLogo size={26} variant="full" />
+        </Link>
+      </header>
+      <main className="app-auth-stage">
+        <div className="card public-card stack">
           {info && <AppLogo name={info.app.name} logoUrl={info.app.logoUrl} size={40} />}
+
+          {loadError && (
+            <div className="stack-sm">
+              <h1 className="text-h2">Can't continue</h1>
+              <p className="text-secondary">{loadError}</p>
+            </div>
+          )}
+
+          {!loadError && !info && (
+            <SkeletonGroup label="Loading request" className="stack">
+              <Skeleton variant="line" width="70%" height={28} />
+              <Skeleton variant="text" lines={2} />
+              <Skeleton variant="line" width="100%" height={44} />
+            </SkeletonGroup>
+          )}
+
+          {!loadError && info && !info.user && (
+            <div className="stack">
+              <div className="stack-sm">
+                <h1 className="text-h2">Sign in to continue to {appName}</h1>
+                <p className="text-secondary">Sign in to Kova first. You'll then choose whether {appName} can use your account.</p>
+              </div>
+              <a className="btn btn-accent btn-lg btn-block" href={signInHref()}>
+                Sign in with Kova
+              </a>
+            </div>
+          )}
+
+          {!loadError && info?.user && info.consented && (
+            <div className="stack-sm">
+              <h1 className="text-h2">{appName} can use your Kova account</h1>
+              {returnTo
+                ? <p className="text-secondary row" style={{ gap: 8 }}><span className="live-dot" aria-hidden="true" />Taking you back to {appName}</p>
+                : <p className="text-secondary">You can close this page.</p>}
+            </div>
+          )}
+
+          {!loadError && info?.user && !info.consented && (
+            <div className="stack">
+              <div className="stack-sm">
+                <h1 className="text-h2">Allow {appName} to use your Kova account?</h1>
+                <p className="text-secondary">
+                  {appName} will see your name, email address, profile picture and connected sign-in providers, and can
+                  sign you in without asking again. It can't change your account, your password or your sign-in methods.
+                </p>
+              </div>
+
+              <div className="tile row" style={{ gap: 12 }}>
+                <UserAvatar src={info.user.image} name={info.user.name ?? info.user.email} size={36} />
+                <span className="min-w-0" style={{ flex: 1 }}>
+                  <span className="text-strong truncate" style={{ display: "block" }}>{info.user.name || info.user.email}</span>
+                  <span className="text-sm text-secondary text-mono truncate" style={{ display: "block" }}>{info.user.email}</span>
+                </span>
+              </div>
+
+              {actionError && <p className="alert alert-danger" role="alert"><AlertCircle /> {actionError}</p>}
+
+              <div className="stack-sm">
+                <PendingButton
+                  variant="accent"
+                  size="lg"
+                  block
+                  pending={busy}
+                  pendingLabel="Allowing"
+                  onClick={() => void allow()}
+                >
+                  Allow {appName}
+                </PendingButton>
+                <button className="btn btn-secondary btn-lg btn-block" type="button" disabled={busy} onClick={cancel}>
+                  Cancel
+                </button>
+              </div>
+
+              {(info.app.privacyUrl || info.app.termsUrl) && (
+                <p className="text-sm text-tertiary">
+                  {info.app.privacyUrl && <a className="link" href={info.app.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a>}
+                  {info.app.privacyUrl && info.app.termsUrl && " · "}
+                  {info.app.termsUrl && <a className="link" href={info.app.termsUrl} target="_blank" rel="noopener noreferrer">Terms</a>}
+                </p>
+              )}
+            </div>
+          )}
         </div>
-
-        {loadError && (
-          <div className="stack-sm">
-            <h1 className="text-h2">Can't continue</h1>
-            <p className="text-secondary">{loadError}</p>
-          </div>
-        )}
-
-        {!loadError && !info && (
-          <div className="skeleton-rows" role="status" aria-label="Loading">
-            <span className="skeleton" />
-            <span className="skeleton" />
-          </div>
-        )}
-
-        {!loadError && info && !info.user && (
-          <div className="stack">
-            <div className="stack-sm">
-              <h1 className="text-h2">Sign in to continue to {appName}</h1>
-              <p className="text-secondary">Sign in to Kova first. You'll then choose whether {appName} can use your account.</p>
-            </div>
-            <a className="btn btn-primary btn-block" href={signInHref()}>
-              <Shield /> Sign in with Kova
-            </a>
-          </div>
-        )}
-
-        {!loadError && info?.user && info.consented && (
-          <div className="stack-sm">
-            <h1 className="text-h2">{appName} can use your Kova account</h1>
-            <p className="text-secondary">{returnTo ? "Taking you back…" : "You can close this page."}</p>
-          </div>
-        )}
-
         {!loadError && info?.user && !info.consented && (
-          <div className="stack">
-            <div className="stack-sm">
-              <h1 className="text-h2">Allow {appName} to use your Kova account?</h1>
-              <p className="text-secondary">
-                {appName} will see your name, email address, profile picture and connected sign-in providers, and can
-                sign you in without asking again. It can't change your account, your password or your sign-in methods.
-              </p>
-            </div>
-
-            <div className="row" style={{ gap: 12, justifyContent: "flex-start", textAlign: "start" }}>
-              <UserAvatar src={info.user.image} name={info.user.name ?? info.user.email} size={36} />
-              <span className="min-w-0" style={{ flex: 1 }}>
-                <span className="text-strong truncate" style={{ display: "block" }}>{info.user.name || info.user.email}</span>
-                <span className="text-sm text-secondary text-mono truncate" style={{ display: "block" }}>{info.user.email}</span>
-              </span>
-            </div>
-
-            {actionError && <p className="alert alert-danger" role="alert" style={{ textAlign: "start" }}><AlertCircle /> {actionError}</p>}
-
-            <div className="row" style={{ justifyContent: "center" }}>
-              <button className="btn btn-secondary" type="button" disabled={busy} onClick={cancel}>
-                Cancel
-              </button>
-              <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void allow()}>
-                {busy ? "Allowing…" : "Allow"}
-              </button>
-            </div>
-
-            {(info.app.privacyUrl || info.app.termsUrl) && (
-              <p className="text-sm text-tertiary">
-                {info.app.privacyUrl && <a href={info.app.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a>}
-                {info.app.privacyUrl && info.app.termsUrl && " · "}
-                {info.app.termsUrl && <a href={info.app.termsUrl} target="_blank" rel="noopener noreferrer">Terms</a>}
-              </p>
-            )}
-            <p className="text-sm text-tertiary">You can sign out of {appName} at any time from the app.</p>
-          </div>
+          <p className="app-auth-aside">You can sign out of {appName} at any time from the app.</p>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
 

@@ -56,7 +56,7 @@ function actionLabel(action: string): { label: string; color: string } {
   if (action === "app.signIn") return { label: "Signed in to app", color: "var(--color-success-text)" };
   if (action === "app.signOut") return { label: "Signed out of app", color: "var(--color-text-tertiary)" };
   if (action === "session.ended") return { label: "Session ended", color: "var(--color-text-tertiary)" };
-  if (action === "security.signInAlertSent") return { label: "Sign-in alert sent", color: "var(--color-accent-text)" };
+  if (action === "security.signInAlertSent") return { label: "Sign-in alert sent", color: "var(--color-text-secondary)" };
   if (action === "security.signOutEverywhere") return { label: "Signed out everywhere", color: "var(--color-warning-text)" };
   if (action.startsWith("user.signIn")) return { label: "Signed in", color: "var(--color-success-text)" };
   if (action.startsWith("user.signOut")) return { label: "Signed out", color: "var(--color-text-tertiary)" };

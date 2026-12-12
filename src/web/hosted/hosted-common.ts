@@ -105,20 +105,14 @@ export function ensurePage(root: HTMLElement, theme: HostedTheme, caption: strin
   return { page, built: true };
 }
 
-/** A button with the shell's busy spinner. */
+/** A button for the shell's pending state: `setBusy` sets `aria-busy` and the CSS sweeps a band of light across it. */
 export function busyButton(className: string, label: string, attrs: Record<string, string> = {}): HTMLButtonElement {
-  const button = el("button", { class: className, type: "button", ...attrs });
-  button.appendChild(el("span", { class: "label" }, label));
-  button.appendChild(el("span", { class: "spinner", "aria-hidden": "true" }));
-  return button;
+  return el("button", { class: className, type: "button", ...attrs }, label);
 }
 
 export function setBusy(button: HTMLButtonElement, busy: boolean): void {
   button.disabled = busy;
-  const base = button.className.replace(/\s*\bis-busy\b/g, "");
-  button.className = busy ? `${base} is-busy` : base;
-  if (busy) button.setAttribute("aria-busy", "true");
-  else button.setAttribute("aria-busy", "false");
+  button.setAttribute("aria-busy", busy ? "true" : "false");
 }
 
 export function injectStyle(id: string, css: string): void {

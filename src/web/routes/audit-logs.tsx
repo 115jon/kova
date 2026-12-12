@@ -486,7 +486,7 @@ function AuditLogsPage() {
 
   // ── Export ──────────────────────────────────────────────────────────────────
   const [exporting, setExporting] = useState<number | null>(null);
-  const [exportNote, setExportNote] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
+  const [exportNote, setExportNote] = useState<{ tone: "success" | "warning" | "danger"; text: string } | null>(null);
   const exportAbort = useRef<AbortController | null>(null);
   useEffect(() => () => exportAbort.current?.abort(), []);
 
@@ -507,8 +507,8 @@ function AuditLogsPage() {
       setTimeout(() => URL.revokeObjectURL(url), 0);
       setExportNote(
         capped
-          ? { tone: "info", text: `Exported the newest ${EXPORT_ROW_CAP.toLocaleString()} events. Narrow the filters or date range to export the rest.` }
-          : { tone: "info", text: `Exported ${rows.length.toLocaleString()} event${rows.length === 1 ? "" : "s"}.` },
+          ? { tone: "warning", text: `Exported the newest ${EXPORT_ROW_CAP.toLocaleString()} events. Narrow the filters or date range to export the rest.` }
+          : { tone: "success", text: `Exported ${rows.length.toLocaleString()} event${rows.length === 1 ? "" : "s"}.` },
       );
     } catch (err) {
       if (ctrl.signal.aborted) return;
@@ -538,16 +538,17 @@ function AuditLogsPage() {
         </div>
         <div className="page-header-actions">
           {(logs.length > 0 || exporting !== null) && !isLoading && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
+            <PendingButton
+              variant="secondary"
+              size="sm"
               title="Export all matching events as CSV"
               onClick={() => void runExport()}
-              disabled={exporting !== null}
+              pending={exporting !== null}
+              pendingLabel={<><Download aria-hidden="true" />{`Exporting ${(exporting ?? 0).toLocaleString()}`}</>}
             >
-              {exporting !== null ? <RefreshCw className="spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
-              {exporting !== null ? `Exporting ${exporting.toLocaleString()}…` : "Export CSV"}
-            </button>
+              <Download aria-hidden="true" />
+              Export CSV
+            </PendingButton>
           )}
           <button
             type="button"
@@ -821,7 +822,7 @@ function AuditLogsPage() {
               {hasNextPage ? ", more available" : ""}
             </span>
             {hasNextPage && (
-              <PendingButton variant="secondary" size="sm" onClick={() => void fetchNextPage()} pending={isFetchingNextPage} pendingLabel="Loading…">
+              <PendingButton variant="secondary" size="sm" onClick={() => void fetchNextPage()} pending={isFetchingNextPage} pendingLabel="Loading">
                 Load more
               </PendingButton>
             )}
