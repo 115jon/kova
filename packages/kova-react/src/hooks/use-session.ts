@@ -7,7 +7,7 @@
  * @example
  * ```tsx
  * const { session, isLoaded, isSignedIn } = useSession();
- * if (!isLoaded) return <Spinner />;
+ * if (!isLoaded) return <Skeleton />;
  * if (!isSignedIn) return <Redirect to="/sign-in" />;
  * return <Dashboard user={session.user} />;
  * ```

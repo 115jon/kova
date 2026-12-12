@@ -47,7 +47,7 @@ export interface AppearanceVariables {
   borderRadius?: string;
   /** Border radius for inputs and buttons. @default "12px" */
   borderRadiusSm?: string;
-  /** Body font family. @default "\"Figtree\", system-ui, -apple-system, \"Segoe UI\", sans-serif" */
+  /** Body font family. @default "\"Archivo\", system-ui, -apple-system, \"Segoe UI\", sans-serif" */
   fontFamily?: string;
   /** Monospace font family, for codes only. @default "\"IBM Plex Mono\", ui-monospace, monospace" */
   fontFamilyMono?: string;

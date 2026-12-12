@@ -20,21 +20,27 @@ export const visuallyHiddenStyle: CSSProperties = {
   border: 0,
 };
 
-// ── Spinner ────────────────────────────────────────────────────────────────────
+// ── ProgressBar ────────────────────────────────────────────────────────────────
 
-export function Spinner({
-  size = 14,
+/**
+ * A thin indeterminate bar for work in flight. Themed through
+ * `--ra-color-primary`; under reduced motion it holds still.
+ */
+export function ProgressBar({
+  width,
+  label = "Loading",
   style,
 }: {
-  size?: number;
+  width?: number | string;
+  label?: string;
   style?: CSSProperties;
 }) {
   return (
-    <output
-      data-ra-element="spinner"
-      style={{ width: size, height: size, borderWidth: size / 7, ...style }}
-      aria-label="Loading"
-      aria-live="polite"
+    <span
+      role="progressbar"
+      aria-label={label}
+      data-ra-element="progress"
+      style={{ width, ...style }}
     />
   );
 }
@@ -300,7 +306,6 @@ export function SubmitButton({
       data-ra-element="formSubmitButton"
       style={{ ...elements?.formSubmitButton, ...style }}
     >
-      {isLoading && <Spinner size={14} />}
       {children}
     </button>
   );

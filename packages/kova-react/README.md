@@ -152,7 +152,7 @@ import { useUser } from "@115jon/kova-react";
 
 function Profile() {
   const { user, isLoaded, isSignedIn } = useUser();
-  if (!isLoaded) return <Spinner />;
+  if (!isLoaded) return <ProfileSkeleton />;
   if (!isSignedIn) return <p>Not signed in</p>;
   return <h1>Hello, {user.name}!</h1>;
 }
@@ -180,8 +180,8 @@ Customize every token globally (on the provider) or per-component:
 </KovaAuthProvider>
 ```
 
-The SDK doesn't load fonts. The default `fontFamily` is Figtree, falling back to
-the system UI font; load Figtree on your page or set your own `fontFamily`.
+The SDK doesn't load fonts. The default `fontFamily` is Archivo, falling back to
+the system UI font; load Archivo on your page or set your own `fontFamily`.
 
 Override individual elements (merged on top of provider appearance):
 
@@ -372,7 +372,7 @@ All plugins from the kova-auth server are enabled by default. Opt out selectivel
 @115jon/kova-react
 ├── KovaAuthProvider   — context, CSS injection, client creation
 ├── Components          — SignIn / SignUp / UserButton / OrgSwitcher / Protect
-│   ├── ui.tsx          — shared primitives (Card, FormField, Alert, Avatar, Spinner…)
+│   ├── ui.tsx          — shared primitives (Card, FormField, Alert, Avatar, ProgressBar, Skeleton…)
 │   └── icons.tsx       — inline SVG icons (no external icon lib)
 ├── Hooks               — useAuth / useUser / useSession / useOrganization / useSignIn / useSignUp
 ├── client.ts           — createKovaAuthClient (wraps better-auth/react)

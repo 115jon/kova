@@ -8,7 +8,7 @@
  * @example
  * ```tsx
  * const { isSignedIn, isLoaded, userId, getToken } = useAuth();
- * if (!isLoaded) return <Spinner />;
+ * if (!isLoaded) return <Skeleton />;
  * if (!isSignedIn) return null;
  * ```
  */

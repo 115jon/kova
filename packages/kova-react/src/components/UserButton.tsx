@@ -35,7 +35,7 @@ import {
   ShieldIcon,
   UserIcon,
 } from "./icons";
-import { Avatar, Spinner } from "./ui";
+import { Avatar } from "./ui";
 import { UserSecurity } from "./UserSecurity";
 
 // ── Multi-session device sessions ─────────────────────────────────────────────
@@ -123,18 +123,14 @@ function MultiSessionSection({
           type="button"
           data-ra-element="userButtonMenuItem"
           disabled={!!switching}
+          aria-busy={switching === s.session.token || undefined}
           onClick={() => void handleSwitch(s.session.token)}
-          style={{ opacity: switching === s.session.token ? 0.6 : 1 }}
         >
-          {switching === s.session.token ? (
-            <Spinner size={14} />
-          ) : (
-            <Avatar
-              src={s.user.image}
-              name={s.user.name ?? s.user.email}
-              size={20}
-            />
-          )}
+          <Avatar
+            src={s.user.image}
+            name={s.user.name ?? s.user.email}
+            size={20}
+          />
           <span style={{ flex: 1, minWidth: 0 }}>
             <span
               style={{
@@ -278,6 +274,7 @@ export function UserButton({
         aria-label="User menu"
         aria-haspopup="true"
         aria-expanded={open}
+        aria-busy={signingOut || undefined}
         onClick={() => {
           setView("menu");
           setOpen((v) => !v);
@@ -285,11 +282,7 @@ export function UserButton({
         style={el.userButtonTrigger}
         className={className}
       >
-        {signingOut ? (
-          <Spinner size={size} />
-        ) : (
-          <Avatar src={user.image} name={user.name} size={size} />
-        )}
+        <Avatar src={user.image} name={user.name} size={size} />
         {showName && (
           <span
             style={{

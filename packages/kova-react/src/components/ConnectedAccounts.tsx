@@ -17,7 +17,7 @@ import { useKovaAuth } from "../context";
 import { useLinkedAccounts } from "../hooks/use-linked-accounts";
 import type { AppearanceElements } from "../types";
 import { CheckIcon, KeyIcon, ProviderIcon, providerLabel } from "./icons";
-import { Alert, Spinner } from "./ui";
+import { Alert } from "./ui";
 
 // ── Known providers to always render (connected or not) ──────────────────────
 //
@@ -246,6 +246,7 @@ export function ConnectedAccounts({
                   type="button"
                   data-ra-element="connectedAccountsConnectButton"
                   disabled={busy}
+                  aria-busy={isLinking || undefined}
                   onClick={() => void handleLink(providerId)}
                   style={{
                     display: "inline-flex",
@@ -260,13 +261,12 @@ export function ConnectedAccounts({
                     fontSize: "0.75rem",
                     fontWeight: 600,
                     cursor: busy ? "not-allowed" : "pointer",
-                    opacity: busy ? 0.6 : 1,
+                    opacity: busy && !isLinking ? 0.6 : 1,
                     transition: "opacity 0.15s, border-color 0.15s",
                     ...elements?.connectedAccountsConnectButton,
                   }}
                   aria-label={`Connect ${displayLabel(providerId)}`}
                 >
-                  {isLinking ? <Spinner size={10} /> : null}
                   {isLinking ? "Connecting…" : "Connect"}
                 </button>
               )}

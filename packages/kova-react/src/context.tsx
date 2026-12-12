@@ -51,7 +51,7 @@ const DEFAULT_VARS: Required<AppearanceVariables> = {
   shadow: "0 8px 20px rgba(0,0,0,0.35)",
   borderRadius: "20px",
   borderRadiusSm: "12px",
-  fontFamily: '"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif',
+  fontFamily: '"Archivo", system-ui, -apple-system, "Segoe UI", sans-serif',
   fontFamilyMono: '"IBM Plex Mono", ui-monospace, monospace',
   fontSize: "15px",
 };

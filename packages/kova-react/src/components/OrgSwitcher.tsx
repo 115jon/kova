@@ -18,7 +18,7 @@ import { mergeAppearance, useKovaAuth } from "../context";
 import { useOrganization } from "../hooks/use-organization";
 import type { OrgSwitcherProps, KovaOrganization } from "../types";
 import { BuildingIcon, CheckIcon, ChevronDownIcon, UserIcon } from "./icons";
-import { Spinner } from "./ui";
+import { Skeleton } from "./ui";
 
 // ── Org logo / initials avatar ─────────────────────────────────────────────────
 
@@ -336,23 +336,25 @@ export function OrgSwitcher({
 
           {orgs === null ? (
             <div
+              role="status"
+              aria-label="Loading organizations"
               style={{
-                padding: "10px 8px",
+                padding: "6px 8px",
                 display: "flex",
-                alignItems: "center",
+                flexDirection: "column",
                 gap: 8,
               }}
             >
-              <Spinner size={13} />
-              <span
-                style={{
-                  fontFamily: "var(--ra-font)",
-                  fontSize: "0.75rem",
-                  color: "var(--ra-color-text-tertiary)",
-                }}
-              >
-                Loading…
-              </span>
+              {[0, 1].map((i) => (
+                <div
+                  key={i}
+                  aria-hidden="true"
+                  style={{ display: "flex", alignItems: "center", gap: 8 }}
+                >
+                  <Skeleton width={22} height={22} style={{ borderRadius: "50%", flexShrink: 0 }} />
+                  <Skeleton height={10} style={{ flex: 1, borderRadius: 999 }} />
+                </div>
+              ))}
             </div>
           ) : (
             orgs.map((org) => (
@@ -398,6 +400,7 @@ function OrgOption({
       type="button"
       aria-current={isActive ? "true" : undefined}
       disabled={isSwitching}
+      aria-busy={isSwitching || undefined}
       onClick={onSelect}
       data-ra-element="orgSwitcherOrgItem"
       style={{
@@ -415,10 +418,9 @@ function OrgOption({
           : "1px solid transparent",
         transition: "background 0.1s",
         marginBottom: 1,
-        opacity: isSwitching ? 0.6 : 1,
       }}
     >
-      {isSwitching ? <Spinner size={14} /> : icon}
+      {icon}
       <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
         <p
           style={{

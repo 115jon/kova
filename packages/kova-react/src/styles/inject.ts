@@ -244,16 +244,6 @@ ${declarations}
 [data-ra-element="formSubmitButton"][aria-busy="true"] {
   cursor: progress;
 }
-/* The spinner sits beside the label without pushing it off-centre. */
-[data-ra-element="formSubmitButton"] {
-  position: relative;
-}
-[data-ra-element="formSubmitButton"] > [data-ra-element="spinner"] {
-  position: absolute;
-  inset-inline-start: 16px;
-  top: 50%;
-  margin-top: -7px;
-}
 
 /* Social buttons */
 [data-ra-element="socialButtonsRoot"] {
@@ -702,23 +692,68 @@ ${declarations}
   }
 }
 
-/* Spinner: rendered only while a request is in flight. */
-@keyframes ra-spin { to { transform: rotate(360deg); } }
-[data-ra-element="spinner"] {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: ra-spin 700ms linear infinite;
-  flex-shrink: 0;
+/* Pending: a band of light sweeps across the control that is working. */
+@keyframes ra-sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+@keyframes ra-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes ra-slide-band { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+[data-ra-element="formSubmitButton"][aria-busy="true"],
+[data-ra-element="connectedAccountsConnectButton"][aria-busy="true"],
+[data-ra-element="orgSwitcherOrgItem"][aria-busy="true"],
+[data-ra-element="userButtonTrigger"][aria-busy="true"],
+[data-ra-element="userButtonMenuItem"][aria-busy="true"] {
+  position: relative;
+  overflow: hidden;
+  cursor: progress;
+}
+[data-ra-element="formSubmitButton"][aria-busy="true"]:disabled { opacity: 1; }
+[data-ra-element="formSubmitButton"][aria-busy="true"]::after,
+[data-ra-element="connectedAccountsConnectButton"][aria-busy="true"]::after,
+[data-ra-element="orgSwitcherOrgItem"][aria-busy="true"]::after,
+[data-ra-element="userButtonTrigger"][aria-busy="true"]::after,
+[data-ra-element="userButtonMenuItem"][aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 50%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, currentColor 20%, transparent), transparent);
+  animation: ra-sweep 1.2s ease-in-out infinite;
 }
 
-/* Skeleton: static block, no shimmer. */
+/* Progress: a 2px indeterminate bar. */
+[data-ra-element="progress"] {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ra-color-primary) 15%, transparent);
+}
+[data-ra-element="progress"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 33.333%;
+  border-radius: inherit;
+  background: var(--ra-color-primary);
+  animation: ra-slide-band 1.4s ease-in-out infinite;
+}
+
+/* Skeleton: a calm shimmer over a flat block. */
 [data-ra-element="skeleton"] {
+  position: relative;
+  overflow: hidden;
+  display: block;
   border-radius: var(--ra-radius-sm);
   background: var(--ra-color-surface-raised);
+}
+[data-ra-element="skeleton"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--ra-color-text) 9%, transparent) 50%, transparent 80%);
+  animation: ra-shimmer 1.6s ease-in-out infinite;
 }
 
 @media (max-width: 479px) {
@@ -739,6 +774,20 @@ ${declarations}
   }
   [data-ra-element="formSubmitButton"]:active:not(:disabled),
   [data-ra-element="socialButton"]:active:not(:disabled) { transform: none; }
+  /* Loading: flat blocks and static fills. */
+  [data-ra-element="skeleton"]::after { animation: none; display: none; }
+  [data-ra-element="formSubmitButton"][aria-busy="true"]::after,
+  [data-ra-element="connectedAccountsConnectButton"][aria-busy="true"]::after,
+  [data-ra-element="orgSwitcherOrgItem"][aria-busy="true"]::after,
+  [data-ra-element="userButtonTrigger"][aria-busy="true"]::after,
+  [data-ra-element="userButtonMenuItem"][aria-busy="true"]::after { animation: none; display: none; }
+  [data-ra-element="formSubmitButton"][aria-busy="true"],
+  [data-ra-element="connectedAccountsConnectButton"][aria-busy="true"],
+  [data-ra-element="orgSwitcherOrgItem"][aria-busy="true"],
+  [data-ra-element="userButtonTrigger"][aria-busy="true"],
+  [data-ra-element="userButtonMenuItem"][aria-busy="true"],
+  [data-ra-element="formSubmitButton"][aria-busy="true"]:disabled { opacity: 0.72; }
+  [data-ra-element="progress"]::after { animation: none; transform: none; width: 40%; }
 }
 `.trim();
 
