@@ -180,7 +180,7 @@ async function buildHostedPage(opts: {
   <meta name="robots" content="noindex" />
   ${app.favicon_url ? `<link rel="icon" href="${esc(app.favicon_url)}" />` : ""}
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" />
   <style>
     ${hostedShellCss(theme)}
     .ra-skeleton { min-height: 360px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 13px; }
@@ -191,7 +191,14 @@ async function buildHostedPage(opts: {
     ${artPanelHtml(theme, appName)}
     <main class="kv-form">
       <div class="kv-form-inner">
-        <div id="root"><div class="ra-skeleton">Loading&hellip;</div></div>
+        <div id="root"><div role="status" aria-label="Loading sign-in">
+          <span class="kv-skel kv-skel-mark" aria-hidden="true"></span>
+          <span class="kv-skel kv-skel-title" aria-hidden="true"></span>
+          <span class="kv-skel kv-skel-text" aria-hidden="true"></span>
+          <span class="kv-skel kv-skel-field" aria-hidden="true"></span>
+          <span class="kv-skel kv-skel-field" aria-hidden="true"></span>
+          <span class="kv-skel kv-skel-button" aria-hidden="true"></span>
+        </div></div>
       </div>
     </main>
   </div>
@@ -614,11 +621,11 @@ function messageShell(app: Application, body: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
   <title>${name}</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" />
   <style>
     body { margin: 0; min-height: 100svh; display: flex; align-items: center; justify-content: center;
       background: ${bg}; color: #ffffff; -webkit-font-smoothing: antialiased;
-      font-family: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; }
+      font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; }
     main { width: 100%; max-width: 400px; padding: 24px 16px; }
     section { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
       border-radius: 20px; box-shadow: 0 8px 20px rgba(0,0,0,0.35); padding: 32px 28px 28px; text-align: center; }

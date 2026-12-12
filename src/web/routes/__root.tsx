@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { UserAvatar } from "@/components/UserAvatar";
 import { OrgAvatar } from "@/components/OrgAvatar";
+import { ProgressBar, RouteProgress, Skeleton } from "@/components/ui";
 import { KovaLogo } from "@/components/KovaLogo";
 import { multiSession, organization, signOut, useActiveOrganization, useListOrganizations, useSession } from "@/lib/auth-client";
 import { queryClient } from "@/lib/query-client";
@@ -232,7 +233,7 @@ function CommandPalette({ onClose, currentUserId }: { onClose: () => void; curre
     if (currentUserId && (!q || "copy id".includes(q))) {
       extras.push({
         id: "copy-id",
-        label: copied ? "Copied" : "Copy my user ID",
+        label: copied ? "Copied" : "Copy your user ID",
         sublabel: currentUserId,
         icon: <Copy />,
         action: () => {
@@ -276,7 +277,7 @@ function CommandPalette({ onClose, currentUserId }: { onClose: () => void; curre
             aria-activedescendant={activeId}
             aria-autocomplete="list"
           />
-          {searching && <RefreshCw className="spin" aria-label="Searching" />}
+          {searching && <ProgressBar className="work-bar" label="Searching" size="sm" tone="accent" />}
           <kbd>esc</kbd>
           <button type="button" className="palette-close btn btn-subtle btn-icon btn-sm" aria-label="Close search" onClick={onClose}>
             <X />
@@ -671,9 +672,9 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
           <div className="dashboard-topbar" />
           <div className="dashboard-content">
             <div className="dashboard-content-inner">
-              <span className="skeleton" style={{ width: 180, height: 28, marginBottom: 24 }} />
+              <Skeleton variant="line" width={180} height={28} style={{ marginBottom: 24 }} />
               <div className="stat-grid">
-                {[0, 1, 2, 3].map(i => <span key={i} className="skeleton" style={{ height: 78, borderRadius: "var(--radius-lg)" }} />)}
+                {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="line" height={78} style={{ borderRadius: "var(--radius-lg)" }} />)}
               </div>
             </div>
           </div>
@@ -938,7 +939,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
-  return <DashboardRoot />;
+  return (
+    <>
+      <RouteProgress />
+      <DashboardRoot />
+    </>
+  );
 }
 
 export const Route = createRootRoute({
@@ -954,7 +960,7 @@ export const Route = createRootRoute({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap",
       },
       { rel: "stylesheet", href: appCss },
     ],

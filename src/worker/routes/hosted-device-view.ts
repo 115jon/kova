@@ -195,7 +195,7 @@ function enterBody(model: EnterModel): string {
         autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text"
         maxlength="24" required autofocus aria-describedby="code-error"${hasError ? ` aria-invalid="true"` : ""} />
       <p class="error" id="code-error" role="alert">${hasError ? "Codes are 8 letters and numbers, like ABCD-EFGH. Check the code and try again." : ""}</p>
-      <button type="submit" class="btn kv-btn kv-btn-primary primary" id="continue"><span class="label">Continue</span><span class="spinner" aria-hidden="true"></span></button>
+      <button type="submit" class="btn kv-btn kv-btn-primary primary" id="continue">Continue</button>
     </form>
   </div>`;
 }
@@ -247,10 +247,9 @@ function enterScript(): string {
       return;
     }
     submit.setAttribute("aria-busy", "true");
-    submit.classList.add("is-busy");
   });
   // Coming back via the back/forward cache: clear the busy state.
-  window.addEventListener("pageshow", function () { submit.removeAttribute("aria-busy"); submit.classList.remove("is-busy"); });
+  window.addEventListener("pageshow", function () { submit.removeAttribute("aria-busy"); });
 })();`;
 }
 
@@ -282,8 +281,8 @@ function reviewBody(model: ReviewModel): string {
       <button type="button" class="link" id="switch-account">Not you?<span class="sr-only"> Use another account</span></button>
     </div>
     <div class="actions">
-      <button type="button" class="btn kv-btn secondary" id="deny-device"><span class="label">Deny</span><span class="spinner" aria-hidden="true"></span></button>
-      <button type="button" class="btn kv-btn kv-btn-primary primary" id="approve-device"><span class="label">Approve</span><span class="spinner" aria-hidden="true"></span></button>
+      <button type="button" class="btn kv-btn secondary" id="deny-device">Deny</button>
+      <button type="button" class="btn kv-btn kv-btn-primary primary" id="approve-device">Approve</button>
     </div>
     <noscript><p class="error">Turn on JavaScript to approve or deny this sign-in.</p></noscript>
     <p class="error" id="device-error" role="alert"></p>
@@ -332,8 +331,8 @@ function reviewScript(model: ReviewModel): string {
       if (on) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
     });
     if (active) {
-      if (on) { active.setAttribute("aria-busy", "true"); active.classList.add("is-busy"); }
-      else { active.removeAttribute("aria-busy"); active.classList.remove("is-busy"); }
+      if (on) { active.setAttribute("aria-busy", "true"); }
+      else { active.removeAttribute("aria-busy"); }
     }
   }
 
@@ -561,7 +560,7 @@ function shell(model: DevicePageModel, body: string, script: string | null): str
   <title>${esc(documentTitle(model))}</title>
   ${app.faviconUrl ? `<link rel="icon" href="${esc(app.faviconUrl)}" />` : ""}
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" nonce="${nonce}" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" />
+  <link rel="stylesheet" nonce="${nonce}" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" />
   <style nonce="${nonce}">${styles(primary, background)}</style>
 </head>
 <body>

@@ -30,11 +30,18 @@ describe("app sign-in look", () => {
     expect(appSignInLook({ primaryColor: null, backgroundColor: null, theme: "light" }, true).background).toBe(DEFAULT_BACKGROUND.light);
   });
 
-  it("gives Kova's own page pill controls in the chosen scheme", () => {
+  it("gives Kova's own page Flint paper and cut controls in the chosen scheme", () => {
     const look = kovaSignInLook("light");
-    expect(look).toMatchObject({ scheme: "light", backdrop: "light", primary: "#026f8e" });
-    expect(look.variables.borderRadiusSm).toBe("999px");
-    expect(kovaSignInLook("dark").variables.colorSurface).not.toBe("#ffffff");
+    expect(look).toMatchObject({ scheme: "light", backdrop: "light", primary: "#026f8e", background: "#fdfcf9" });
+    // Flint keeps pills for switches and avatars; controls share the 8px button radius.
+    expect(look.variables.borderRadiusSm).toBe("8px");
+    expect(look.variables.shadow).toBe("none");
+    expect(look.variables.colorSurface).toBe("#f5f2ec");
+    expect(look.variables.colorTextSecondary).toBe("#57534b");
+    const dark = kovaSignInLook("dark");
+    expect(dark.background).toBe("#101316");
+    expect(dark.variables.colorSurface).toBe("#1c2125");
+    expect(dark.variables.colorText).toBe("#eee9e0");
   });
 });
 

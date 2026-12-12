@@ -160,7 +160,7 @@ export function hostedShellCss(theme: HostedTheme): string {
     }
     html { -webkit-text-size-adjust: 100%; background: var(--bg); scrollbar-color: var(--line-strong) transparent; }
     body { min-height: 100vh; min-height: 100svh; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
-      font-family: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; caret-color: var(--primary); }
+      font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; caret-color: var(--primary); }
     ::selection { background: ${rgba(primary, 0.45)}; color: #fff; }
     a { color: var(--secondary); text-decoration: underline; text-decoration-color: ${rgba(primary, 0.6)}; text-underline-offset: 3px; text-decoration-thickness: 1px; }
     :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
@@ -202,13 +202,26 @@ export function hostedShellCss(theme: HostedTheme): string {
     .kv-btn-primary { background: var(--primary); border-color: transparent; font-weight: 600;
       box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 1px 2px rgba(0,0,0,0.3); }
     .kv-btn:disabled, .kv-btn[aria-disabled="true"] { cursor: default; }
-    .kv-btn:disabled:not(.is-busy), .kv-btn[aria-disabled="true"]:not(.is-busy) { opacity: 0.5; }
+    .kv-btn:disabled:not([aria-busy="true"]), .kv-btn[aria-disabled="true"]:not([aria-busy="true"]) { opacity: 0.5; }
     .kv-btn svg { width: 18px; height: 18px; flex: none; }
-    .kv-btn .spinner { position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
-      border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff; opacity: 0; }
-    .kv-btn.is-busy .label { opacity: 0; }
-    .kv-btn.is-busy .spinner { opacity: 1; animation: kv-spin 700ms linear infinite; }
-    @keyframes kv-spin { to { transform: rotate(360deg); } }
+    /* Pending: a band of light sweeps across the button; the label stays put. */
+    .kv-btn[aria-busy="true"] { cursor: progress; }
+    .kv-btn[aria-busy="true"]::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 50%; pointer-events: none;
+      background: linear-gradient(100deg, transparent, rgba(255,255,255,0.22), transparent); animation: kv-sweep 1200ms ease-in-out infinite; }
+    @keyframes kv-sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+
+    /* Loading placeholders: flat blocks with a calm band of light crossing them. */
+    .kv-skel { position: relative; display: block; overflow: hidden; border-radius: var(--radius); background: var(--field); }
+    .kv-skel::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,0.09) 50%, transparent 80%);
+      animation: kv-shimmer 1600ms ease-in-out infinite; }
+    .kv-skel:nth-child(3n + 2)::after { animation-delay: 120ms; }
+    .kv-skel:nth-child(3n + 3)::after { animation-delay: 240ms; }
+    .kv-skel-mark { width: 44px; height: 44px; border-radius: 11px; margin-bottom: 18px; }
+    .kv-skel-title { width: 62%; height: 24px; border-radius: 999px; }
+    .kv-skel-text { width: 84%; height: 14px; margin-top: 10px; border-radius: 999px; }
+    .kv-skel-field { height: 44px; margin-top: 12px; }
+    .kv-skel-button { height: 44px; margin-top: 20px; }
+    @keyframes kv-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
     .kv-input { width: 100%; height: 44px; padding: 0 14px; border-radius: var(--radius); font: inherit; font-size: 15px; color: var(--text);
       background: var(--field); border: 1px solid var(--line); transition: border-color 160ms ease, box-shadow 160ms ease; }
@@ -252,8 +265,8 @@ export function hostedShellCss(theme: HostedTheme): string {
     @media (prefers-reduced-motion: reduce) {
       @keyframes kv-in { from { opacity: 0; } to { opacity: 1; } }
       .kv-btn, .kv-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: none; transition: none; }
-      .kv-btn.is-busy .spinner { animation: kv-pulse 1000ms ease-in-out infinite alternate; }
-      @keyframes kv-pulse { from { opacity: 1; } to { opacity: 0.4; } }
+      .kv-btn[aria-busy="true"]::before, .kv-skel::after { animation: none; display: none; }
+      .kv-btn[aria-busy="true"] { opacity: 0.72; }
       .kv-art canvas { transition: none; }
     }
   `;

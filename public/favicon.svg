@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
-  <defs>
-    <linearGradient id="k" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4fb8d6" />
-      <stop offset="100%" stop-color="#0283a7" />
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="84" height="84" rx="22" fill="#131515" stroke="#0283a7" stroke-opacity="0.6" stroke-width="1.5" />
-  <rect x="31" y="27" width="10" height="46" rx="5" fill="url(#k)" />
-  <path d="M66,29 L49,46 C46.5,48.5 46.5,51.5 49,54 L66,71" stroke="url(#k)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+  <style>
+    .i { fill: #15191c; } .a { fill: #0283a7; }
+    @media (prefers-color-scheme: dark) { .i { fill: #eee9e0; } .a { fill: #1fa6cc; } }
+  </style>
+  <path class="i" d="M13 8L38 4L40 96L11 91Z" />
+  <path class="i" d="M45 47L66 5L93 9L59 53Z" />
+  <path class="a" d="M50 60L63 50L95 91L69 96Z" />
 </svg>

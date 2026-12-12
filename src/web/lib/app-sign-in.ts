@@ -4,7 +4,7 @@ import type { SocialProvider } from "./providers";
 export type AppAppearance = ServerAppearance;
 export type ColorScheme = "dark" | "light";
 
-const SANS = '"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif';
+const SANS = '"Archivo", system-ui, -apple-system, "Segoe UI", sans-serif';
 const MONO = '"IBM Plex Mono", ui-monospace, monospace';
 export const DEFAULT_PRIMARY = "#026f8e";
 export const DEFAULT_BACKGROUND: Record<ColorScheme, string> = { dark: "#131515", light: "#f7f7f7" };
@@ -57,8 +57,8 @@ export function appSignInLook(
   const shared = {
     colorPrimary: primary,
     colorBackground: background,
-    borderRadius: "20px",
-    borderRadiusSm: "12px",
+    borderRadius: "16px",
+    borderRadiusSm: "8px",
     fontFamily: SANS,
     fontFamilyMono: MONO,
     fontSize: "15px",
@@ -99,14 +99,50 @@ export function appSignInLook(
   return { scheme, background, primary, backdrop, variables };
 }
 
+/** The Flint tokens from styles.css (light and dark twins), as the literal values the SDK card needs. */
+const FLINT: Record<ColorScheme, AppearanceVariables & { colorBackground: string }> = {
+  light: {
+    colorBackground: "#fdfcf9",
+    colorSurface: "#f5f2ec",
+    colorSurfaceRaised: "rgba(21, 25, 28, 0.06)",
+    colorText: "#15191c",
+    colorTextSecondary: "#57534b",
+    colorTextTertiary: "#6a655b",
+    colorBorder: "rgba(21, 25, 28, 0.09)",
+    colorBorderStrong: "rgba(21, 25, 28, 0.2)",
+    colorError: "#c8321f",
+    colorSuccess: "#1b7a2f",
+    colorWarning: "#8f5a00",
+    shadow: "none",
+  },
+  dark: {
+    colorBackground: "#101316",
+    colorSurface: "#1c2125",
+    colorSurfaceRaised: "rgba(238, 233, 224, 0.08)",
+    colorText: "#eee9e0",
+    colorTextSecondary: "#bdb7ab",
+    colorTextTertiary: "#969084",
+    colorBorder: "rgba(238, 233, 224, 0.1)",
+    colorBorderStrong: "rgba(238, 233, 224, 0.2)",
+    colorError: "#ff7a6b",
+    colorSuccess: "#62d187",
+    colorWarning: "#f2b441",
+    shadow: "none",
+  },
+};
+
 /**
- * Kova's own /sign-in: the same card as an app page, in Kova's colours, with
- * pill controls. Follows the dashboard theme the visitor last chose.
+ * Kova's own /sign-in: the same card as an app page, on Flint paper and ink.
+ * The card rests on the page, so it has a border and no shadow; controls take
+ * the 8px cut the dashboard buttons use. Follows the dashboard theme the
+ * visitor last chose.
  */
 export function kovaSignInLook(scheme: ColorScheme): AppSignInLook {
   const look = appSignInLook({ primaryColor: null, backgroundColor: null, theme: scheme }, scheme === "dark");
-  return { ...look, variables: { ...look.variables, borderRadiusSm: "999px" } };
+  const flint = FLINT[scheme];
+  return { ...look, background: flint.colorBackground, variables: { ...look.variables, ...flint } };
 }
+
 
 /**
  * Social buttons for the app page: enabled for this app and configured on this
