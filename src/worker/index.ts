@@ -54,6 +54,8 @@ import { securityRouter } from "./routes/security";
 import { userRouter } from "./routes/user";
 import { deviceChallengesRouter } from "./routes/device-challenges";
 import { webhooksRouter } from "./routes/webhooks";
+import { instrumentEnv, logRoute, newTimings, serverTimingHeader, withTimings, type RequestTimings } from "./lib/timing";
+import { recordD1Usage } from "./lib/d1-usage";
 
 // ── Durable Object export — required for Workers runtime to instantiate it ──
 export { AppCounter };
@@ -256,26 +258,46 @@ export function createWorker(
   return {
     fetch(request: Request, baseEnv: Env, ctx: ExecutionContext) {
       // During a domain move (AUTH_ALT_URLS) each request sees AUTH_URL as
-      // the Kova host it arrived on.
-      const env = envForHost(baseEnv, new URL(request.url).hostname);
-      if (shouldUseHono(request, env.AUTH_URL)) {
-        // Only Kova's own pages, a hosted host's own page and app-scoped
-        // routes may use the session cookie (lib/cookie-scope).
-        // Lets Better Auth hooks hand work to ctx.waitUntil (lib/background).
-        return scopeSessionCookies(request, env).then((next) => withExecutionContext(ctx, () => apiFetch(next, env, ctx)));
-      }
-
-      if (isDashboardAsset(request)) {
+      // the Kova host it arrived on. Bindings are timed (lib/timing).
+      const env = envForHost(instrumentEnv(baseEnv), new URL(request.url).hostname);
+      const api = shouldUseHono(request, env.AUTH_URL);
+      if (!api && isDashboardAsset(request)) {
         return assetFetch(request, env, ctx);
       }
 
-      return Promise.resolve(startFetch(request, env, ctx)).then(withoutFraming);
+      const timings = newTimings();
+      return withTimings(timings, () => api
+        // Only Kova's own pages, a hosted host's own page and app-scoped
+        // routes may use the session cookie (lib/cookie-scope).
+        // Lets Better Auth hooks hand work to ctx.waitUntil (lib/background).
+        ? scopeSessionCookies(request, env).then((next) => withExecutionContext(ctx, () => apiFetch(next, env, ctx)))
+        : Promise.resolve(startFetch(request, env, ctx)).then(withoutFraming))
+        .then((response) => withServerTiming(request, response, timings, env.ROUTE_LOG_SAMPLE_RATE));
     },
     queue: handleQueueBatch,
     scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
       ctx.waitUntil(runScheduledMaintenance(env));
     },
   };
+}
+
+/**
+ * Adds Server-Timing (d1, kv, do, total) and logs the route line when sampled.
+ * A WebSocket upgrade passes through untouched.
+ */
+export function withServerTiming(request: Request, response: Response, timings: RequestTimings, sampleRate: string | undefined): Response {
+  logRoute(request, response.status, timings, sampleRate);
+  if (response.status === 101 || (response as Response & { webSocket?: unknown }).webSocket) return response;
+  const value = serverTimingHeader(timings);
+  try {
+    response.headers.append("Server-Timing", value);
+    return response;
+  } catch {
+    // Immutable headers (a passed-through fetch response): copy them.
+    const headers = new Headers(response.headers);
+    headers.append("Server-Timing", value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
 }
 
 /**
@@ -292,8 +314,8 @@ export function withoutFraming(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-/** Daily cron (wrangler.toml [triggers]): audit log retention, stale app sign-out marks. */
-export async function runScheduledMaintenance(env: Pick<Env, "DB">): Promise<void> {
+/** Daily cron (wrangler.toml [triggers]): audit log retention, stale app sign-out marks, D1 usage history. */
+export async function runScheduledMaintenance(env: Pick<Env, "DB"> & Partial<Pick<Env, "CF_ANALYTICS_TOKEN" | "CF_ACCOUNT_ID" | "D1_DATABASE_ID">>): Promise<void> {
   try {
     const result = await purgeExpiredAuditLogs(env.DB);
     console.log(`[kova-auth] audit retention: deleted ${result.deleted} rows older than ${new Date(result.cutoff).toISOString()} in ${result.batches} batch(es)${result.complete ? "" : "; more remain for the next run"}`);
@@ -308,6 +330,12 @@ export async function runScheduledMaintenance(env: Pick<Env, "DB">): Promise<voi
       .run();
   } catch (error) {
     console.error("[kova-auth] app sign-out mark cleanup failed", error);
+  }
+  try {
+    const days = await recordD1Usage(env);
+    if (days) console.log(`[kova-auth] d1 usage: recorded ${days.join(", ") || "no days"}`);
+  } catch (error) {
+    console.error("[kova-auth] d1 usage failed", error);
   }
 }
 

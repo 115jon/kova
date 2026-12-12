@@ -63,4 +63,12 @@ interface Env {
   STRIPE_PRICE_STARTER?: string;
   STRIPE_PRICE_PRO?: string;
   STRIPE_PRICE_ENTERPRISE?: string;
+
+  // ── Observability (lib/timing, lib/d1-usage) ─────────────────
+  /** Share of requests that log a route line, 0-1 (default 0.01). 5xx and slow requests always log. */
+  ROUTE_LOG_SAMPLE_RATE?: string;
+  /** Daily D1 usage history: API token with Account Analytics read, plus the account and database ids. All three or none. */
+  CF_ANALYTICS_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+  D1_DATABASE_ID?: string;
 }
