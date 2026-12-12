@@ -2,8 +2,10 @@ import { AvatarUpload } from "@/components/AvatarUpload";
 import { ProviderIcon } from "@/components/BrandIcons";
 import { ConfirmItsYouModal } from "@/components/ConfirmItsYouModal";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
+import { PendingButton } from "@/components/ui";
 import { AUTH_URL, authClient, listAccounts, passkey, signOut, twoFactor, updateUser, useSession } from "@/lib/auth-client";
 import { isSessionNotFresh } from "@/lib/fresh-session";
+import { Reveal } from "@/lib/motion";
 import { validatePassword } from "@/lib/password";
 import { sentenceCase } from "@/lib/utils";
 import { setThemePreference, THEME_OPTIONS, useTheme } from "@/lib/theme";
@@ -241,13 +243,14 @@ function TwoFactorSection({ hasCredential }: { hasCredential: boolean }) {
             onChange={e => setPassword(e.target.value)}
           />
           <div className="row">
-            <button
-              className={enabled ? "btn btn-danger" : "btn btn-primary"}
-              disabled={loading}
+            <PendingButton
+              variant={enabled ? "danger" : "primary"}
+              pending={loading}
+              pendingLabel="Please wait…"
               type="submit"
             >
-              {loading ? "Please wait…" : enabled ? "Confirm & disable" : "Continue"}
-            </button>
+              {enabled ? "Confirm & disable" : "Continue"}
+            </PendingButton>
             <button className="btn btn-secondary" onClick={reset} type="button">Cancel</button>
           </div>
         </form>
@@ -317,15 +320,16 @@ function TwoFactorSection({ hasCredential }: { hasCredential: boolean }) {
             style={{ textAlign: "center", letterSpacing: "0.3em" }}
           />
           <div className="row">
-            <button
-              className="btn btn-primary"
-              disabled={loading || verifyCode.length < 6}
+            <PendingButton
+              disabled={verifyCode.length < 6}
+              pending={loading}
+              pendingLabel="Verifying…"
               onClick={handleVerify}
               style={{ flex: 1 }}
               type="button"
             >
-              {loading ? "Verifying…" : <><Check /> Confirm &amp; activate</>}
-            </button>
+              <Check /> Confirm &amp; activate
+            </PendingButton>
             <button className="btn btn-secondary" onClick={() => setStep("qr")} type="button">Back</button>
           </div>
         </div>
@@ -414,21 +418,23 @@ function PasskeysSection({ hasCredential, providers }: { hasCredential: boolean;
   };
 
   return (
+    <>
     <div className="panel-body stack">
       <div className="row-between" style={{ flexWrap: "wrap" }}>
         <div className="min-w-0">
           <p className="text-strong">Registered passkeys</p>
           <p className="text-sm text-secondary">Sign in with Touch ID, Face ID, or a hardware security key.</p>
         </div>
-        <button
+        <PendingButton
           id="add-passkey-btn"
-          className="btn btn-primary btn-sm"
-          disabled={adding}
+          size="sm"
+          pending={adding}
+          pendingLabel={<><Fingerprint /> Waiting…</>}
           onClick={handleAdd}
           type="button"
         >
-          <Fingerprint /> {adding ? "Waiting…" : "Add passkey"}
-        </button>
+          <Fingerprint /> Add passkey
+        </PendingButton>
       </div>
 
       {error && <p className="alert alert-danger" role="alert"><AlertCircle /> {error}</p>}
@@ -449,14 +455,16 @@ function PasskeysSection({ hasCredential, providers }: { hasCredential: boolean;
         />
       )}
 
+    </div>
+
       {passkeys.length === 0 ? (
-        <div className="empty-state" style={{ padding: "var(--space-6)" }}>
+        <div className="empty-state" style={{ paddingBlock: "var(--space-10)" }}>
           <span className="empty-state-icon" aria-hidden="true"><Fingerprint /></span>
           <p className="empty-state-title">No passkeys registered yet</p>
           <p className="empty-state-body">Add one to sign in without a password.</p>
         </div>
       ) : (
-        <div className="card card-flush" style={{ boxShadow: "none" }}>
+        <div style={{ borderBlockStart: "1px solid var(--color-border)" }}>
           {passkeys.map(pk => (
             <div key={pk.id} className="list-row">
               <span className="icon-tile icon-tile-sm" aria-hidden="true"><Fingerprint /></span>
@@ -484,7 +492,7 @@ function PasskeysSection({ hasCredential, providers }: { hasCredential: boolean;
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -536,9 +544,9 @@ function UsernameSection({ currentUsername }: { currentUsername?: string | null 
             autoComplete="username"
           />
         </div>
-        <button type="submit" className="btn btn-primary" disabled={loading}>
-          <Check /> {loading ? "Saving…" : "Save"}
-        </button>
+        <PendingButton type="submit" pending={loading} pendingLabel={<><Check /> Saving…</>}>
+          <Check /> Save
+        </PendingButton>
       </form>
     </div>
   );
@@ -654,9 +662,9 @@ function CredentialsSection({ hasCredential, userId, onPasswordSet }: {
           <input className="input" id="confirm-password-input" type="password" value={confirm} onChange={e => setConfirm(e.target.value)}
             required autoComplete="new-password" />
         </div>
-        <button type="submit" className="btn btn-primary" disabled={loading} style={{ alignSelf: "flex-start" }}>
-          <Lock /> {loading ? "Saving…" : hasCredential ? "Change password" : "Set password"}
-        </button>
+        <PendingButton type="submit" pending={loading} pendingLabel={<><Lock /> Saving…</>} style={{ alignSelf: "flex-start" }}>
+          <Lock /> {hasCredential ? "Change password" : "Set password"}
+        </PendingButton>
       </form>
     </div>
   );
@@ -727,12 +735,11 @@ function SettingsPage() {
   };
 
   return (
-    <div>
+    <Reveal variant="up">
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Account</p>
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Account security and platform configuration</p>
+          <p className="page-subtitle">Your profile, sign-in methods and security.</p>
         </div>
       </header>
 
@@ -760,19 +767,21 @@ function SettingsPage() {
                 <div className="row" style={{ marginTop: 4, flexWrap: "wrap" }}>
                   <p className="text-sm text-tertiary">Click the avatar to change your photo</p>
                   {hasCustomAvatar() && (
-                    <button
-                      className="btn btn-subtle btn-sm"
-                      disabled={removingAvatar}
+                    <PendingButton
+                      variant="subtle"
+                      size="sm"
+                      pending={removingAvatar}
+                      pendingLabel="Removing…"
                       onClick={handleRemoveAvatar}
                       style={{ color: "var(--color-danger-text)" }}
                       type="button"
                     >
-                      {removingAvatar ? "Removing…" : "Remove photo"}
-                    </button>
+                      Remove photo
+                    </PendingButton>
                   )}
                 </div>
               </div>
-              <span className="badge badge-info">
+              <span className="badge badge-neutral">
                 {sentenceCase((session.user as any).role ?? "user")}
               </span>
             </div>
@@ -863,6 +872,6 @@ function SettingsPage() {
         </SectionCard>
 
       </div>
-    </div>
+    </Reveal>
   );
 }

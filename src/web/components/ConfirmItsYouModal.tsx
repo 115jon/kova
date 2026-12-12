@@ -27,6 +27,7 @@
 
 import { ProviderIcon } from "@/components/BrandIcons";
 import { Modal, ModalHeader, useModalClose } from "@/components/Modal";
+import { PendingButton } from "@/components/ui";
 import { getSession, signIn } from "@/lib/auth-client";
 import { classifySecondFactor, confirmMethods, normalizeBackupCode } from "@/lib/fresh-session";
 import { createReauthClient } from "@/lib/reauth-client";
@@ -237,9 +238,9 @@ function ConfirmForm({ email, hasPassword, twoFactorEnabled, providers, hasPassk
       <div className="modal-footer">
         <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>Cancel</button>
         {methods.password && (
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Confirming…" : "Confirm"}
-          </button>
+          <PendingButton type="submit" variant="accent" pending={busy} pendingLabel="Confirming…">
+            Confirm with password
+          </PendingButton>
         )}
       </div>
     </form>

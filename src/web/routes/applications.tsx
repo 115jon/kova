@@ -1,6 +1,7 @@
 import { AppLogo } from "@/components/AppLogo";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Modal, ModalHeader, ModalScrollBody } from "@/components/Modal";
+import { PendingButton, SkeletonList } from "@/components/ui";
 import {
   useApplications,
   useCreateApplication,
@@ -9,6 +10,7 @@ import {
   useUpdateApplication,
   type Application,
 } from "@/hooks/use-applications";
+import { Reveal } from "@/lib/motion";
 import { sentenceCase } from "@/lib/utils";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -199,9 +201,9 @@ function CreateAppModal({ onClose, onCreated }: {
       </ModalScrollBody>
       <div className="modal-footer">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn-primary" disabled={create.isPending} onClick={() => void handleSubmit()}>
-          {create.isPending ? "Creating…" : <><Plus /> Create application</>}
-        </button>
+        <PendingButton pending={create.isPending} pendingLabel="Creating…" onClick={() => void handleSubmit()}>
+          <Plus /> Create application
+        </PendingButton>
       </div>
     </Modal>
   );
@@ -301,7 +303,7 @@ function IntegrationGuide() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="card card-flush" style={{ marginBottom: 16 }}>
+    <div className="card card-flush" style={{ marginBottom: "var(--space-6)" }}>
       <button
         type="button"
         className="panel-header"
@@ -316,7 +318,7 @@ function IntegrationGuide() {
         <div className="panel-body stack-sm">
           {GUIDE_STEPS.map(({ n, text }) => (
             <div key={n} className="row" style={{ alignItems: "flex-start", gap: 10 }}>
-              <span className="avatar text-sm tabular" style={{ width: 22, height: 22 }} aria-hidden="true">{n}</span>
+              <span className="badge badge-neutral tabular" style={{ justifyContent: "center", width: 22 }} aria-hidden="true">{n}</span>
               <p className="text-sm text-secondary min-w-0" style={{ lineHeight: 1.6 }}>{text}</p>
             </div>
           ))}
@@ -335,7 +337,7 @@ function ApplicationsPage() {
   const [revealedSecret, setRevealedSecret] = useState<{ name: string; secret: string } | null>(null);
 
   return (
-    <div>
+    <Reveal variant="up">
       {createOpen && (
         <CreateAppModal
           onClose={() => setCreateOpen(false)}
@@ -355,17 +357,12 @@ function ApplicationsPage() {
 
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">SDK</p>
           <h1 className="page-title">Applications</h1>
-          {isLoading ? (
-            <p className="page-subtitle"><span className="skeleton" style={{ height: 14, width: 120 }} /></p>
-          ) : (
-            <p className="page-subtitle tabular">{`${apps.length} registered app${apps.length !== 1 ? "s" : ""}`}</p>
-          )}
+          <p className="page-subtitle">Each application has its own publishable key and secret key for the SDK.</p>
         </div>
         <div className="page-header-actions">
           <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-            <Plus /> New application
+            <Plus /> Create application
           </button>
         </div>
       </header>
@@ -373,17 +370,14 @@ function ApplicationsPage() {
       <IntegrationGuide />
 
       {error && (
-        <p className="alert alert-danger" role="alert" style={{ marginBottom: 16 }}>
+        <p className="alert alert-danger" role="alert" style={{ marginBottom: "var(--space-6)" }}>
           <AlertTriangle /> {error.message}
         </p>
       )}
 
       {isLoading && (
         <div className="card card-flush">
-          <div className="skeleton-rows" role="status" aria-label="Loading applications">
-            <span className="skeleton" style={{ height: 36 }} />
-            <span className="skeleton" style={{ height: 36 }} />
-          </div>
+          <SkeletonList rows={3} label="Loading applications" />
         </div>
       )}
 
@@ -393,7 +387,7 @@ function ApplicationsPage() {
             <span className="empty-state-icon" aria-hidden="true"><Layers /></span>
             <p className="empty-state-title">No applications yet</p>
             <p className="empty-state-body">
-              Create your first application to get a publishable key for your SDK.
+              Create an application and Kova gives you a publishable key for your SDK.
             </p>
             <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
               <Plus /> Create application
@@ -411,8 +405,13 @@ function ApplicationsPage() {
               onDelete={(id, name) => deleteApp.mutate({ id, confirmedName: name })}
             />
           ))}
+          <div className="panel-footer">
+            <span className="text-sm text-tertiary tabular">
+              {`${apps.length} application${apps.length !== 1 ? "s" : ""}`}
+            </span>
+          </div>
         </div>
       )}
-    </div>
+    </Reveal>
   );
 }

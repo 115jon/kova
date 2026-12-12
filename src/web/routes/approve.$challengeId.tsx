@@ -1,7 +1,8 @@
 import { KovaLogo } from "@/components/KovaLogo";
+import { PendingButton, Skeleton, SkeletonGroup, StepIndicator, type Step } from "@/components/ui";
 import { AUTH_URL, useSession } from "@/lib/auth-client";
-import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle, Laptop, Shield, XCircle } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { CheckCircle, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 type ChallengeStatus = "pending" | "approved" | "denied" | "claimed";
@@ -44,11 +45,11 @@ function ApproveDevicePage() {
     });
     if (res.status === 404) {
       setChallenge(null);
-      setLoadError("This approval expired or was never created.");
+      setLoadError("This approval has expired or never existed. Start a new bootstrap on the machine.");
       return;
     }
     if (!res.ok) {
-      setLoadError("Could not load this machine request.");
+      setLoadError("Couldn't load this request. Check your connection and reload the page.");
       return;
     }
     setLoadError("");
@@ -77,7 +78,7 @@ function ApproveDevicePage() {
         return;
       }
       if (!res.ok) {
-        setActionError(body.message ?? body.error ?? "Request failed.");
+        setActionError(body.message ?? body.error ?? "That didn't go through. Try again.");
         return;
       }
       await load();
@@ -90,89 +91,137 @@ function ApproveDevicePage() {
     ?? challenge?.label
     ?? "an unknown machine";
 
+  // Presentation only: derived from the same session, challenge and busy state the page already tracks.
+  const approvalSteps: Step[] = [
+    { id: "request", label: "Request found", status: challenge ? "done" : "active" },
+    {
+      id: "session",
+      label: "Signed in",
+      status: sessionPending ? "active" : session ? "done" : "active",
+      detail: !sessionPending && !session ? "Sign in to continue" : undefined,
+    },
+    {
+      id: "decision",
+      label: busy === "deny" ? "Denying" : "Approve this machine",
+      status: busy !== null || (!sessionPending && session) ? "active" : "todo",
+    },
+  ];
+
   const statusTile = challenge?.status === "approved" || challenge?.status === "claimed"
-    ? <span className="icon-tile icon-tile-lg tone-success" aria-hidden="true"><CheckCircle /></span>
+    ? <span className="icon-tile icon-tile-lg tone-success" style={{ alignSelf: "flex-start" }} aria-hidden="true"><CheckCircle /></span>
     : challenge?.status === "denied"
-      ? <span className="icon-tile icon-tile-lg tone-danger" aria-hidden="true"><XCircle /></span>
-      : <span className="icon-tile icon-tile-lg" aria-hidden="true"><Laptop /></span>;
+      ? <span className="icon-tile icon-tile-lg tone-danger" style={{ alignSelf: "flex-start" }} aria-hidden="true"><XCircle /></span>
+      : null;
 
   return (
-    <main className="center-screen">
-      <div className="card public-card stack" style={{ textAlign: "center" }}>
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          <KovaLogo size={48} />
-        </div>
+    <div className="app-auth-shell is-kova">
+      <header className="app-auth-brand">
+        <Link to="/" aria-label="Kova home">
+          <KovaLogo size={26} variant="full" />
+        </Link>
+      </header>
+      <main className="app-auth-stage">
+        <div className="card public-card stack">
+          {statusTile}
 
-        <div style={{ display: "flex", justifyContent: "center" }}>{statusTile}</div>
-
-        {loadError && (
-          <div className="stack-sm">
-            <h1 className="text-h2">Can't approve this</h1>
-            <p className="text-secondary">{loadError}</p>
-          </div>
-        )}
-
-        {!loadError && challenge?.status === "pending" && (
-          <div className="stack">
+          {loadError && (
             <div className="stack-sm">
-              <h1 className="text-h2">Approve this machine?</h1>
-              <p className="text-secondary">
-                <strong className="text-strong">{machine}</strong>
-                {challenge.platform ? ` · ${challenge.platform}` : ""}
-                {" "}wants house git access. This does not hand over secrets until mint runs.
-              </p>
+              <h1 className="text-h2">Can't approve this</h1>
+              <p className="text-secondary">{loadError}</p>
             </div>
-            {sessionPending && <p className="text-secondary">Checking your session…</p>}
-            {!sessionPending && !session && (
-              <a className="btn btn-primary btn-block" href={signInHref(challengeId)}>
-                <Shield /> Sign in to approve
-              </a>
-            )}
-            {!sessionPending && session && (
-              <div className="row" style={{ justifyContent: "center" }}>
-                <button
-                  className="btn btn-secondary"
-                  disabled={busy !== null}
-                  onClick={() => void act("deny")}
-                  type="button"
-                >
-                  {busy === "deny" ? "Denying…" : "Deny"}
-                </button>
-                <button
-                  className="btn btn-primary"
-                  disabled={busy !== null}
-                  onClick={() => void act("approve")}
-                  type="button"
-                >
-                  {busy === "approve" ? "Approving…" : "Approve"}
-                </button>
+          )}
+
+          {!loadError && !challenge && (
+            <SkeletonGroup label="Loading request" className="stack">
+              <Skeleton variant="line" width="70%" height={28} />
+              <Skeleton variant="text" lines={2} />
+              <Skeleton variant="line" width="100%" height={44} />
+            </SkeletonGroup>
+          )}
+
+          {!loadError && challenge?.status === "pending" && (
+            <div className="stack">
+              <div className="stack-sm">
+                <h1 className="text-h2">Approve this machine?</h1>
+                <p className="text-secondary">
+                  {machine} is asking for git access. Approving does not hand over any secrets until mint runs.
+                </p>
               </div>
-            )}
-            {actionError && <p className="alert alert-danger" role="alert" style={{ textAlign: "start" }}><XCircle /> {actionError}</p>}
-          </div>
-        )}
+              <div className="public-facts">
+                <div className="kv-row">
+                  <span className="kv-label">Machine</span>
+                  <span className="kv-value text-mono">{challenge.hostname ?? challenge.label ?? "Unknown"}</span>
+                </div>
+                {challenge.platform && (
+                  <div className="kv-row">
+                    <span className="kv-label">Platform</span>
+                    <span className="kv-value">{challenge.platform}</span>
+                  </div>
+                )}
+              </div>
+              {actionError && <p className="alert alert-danger" role="alert"><XCircle /> {actionError}</p>}
+              <StepIndicator label="Approval progress" steps={approvalSteps} />
+              {sessionPending && (
+                <SkeletonGroup label="Checking your session">
+                  <Skeleton variant="line" width="100%" height={44} />
+                </SkeletonGroup>
+              )}
+              {!sessionPending && !session && (
+                <a className="btn btn-accent btn-lg btn-block" href={signInHref(challengeId)}>
+                  Sign in to approve
+                </a>
+              )}
+              {!sessionPending && session && (
+                <div className="stack-sm">
+                  <PendingButton
+                    variant="accent"
+                    size="lg"
+                    block
+                    disabled={busy !== null}
+                    pending={busy === "approve"}
+                    pendingLabel="Approving…"
+                    onClick={() => void act("approve")}
+                  >
+                    Approve machine
+                  </PendingButton>
+                  <PendingButton
+                    variant="secondary"
+                    size="lg"
+                    block
+                    disabled={busy !== null}
+                    pending={busy === "deny"}
+                    pendingLabel="Denying…"
+                    onClick={() => void act("deny")}
+                  >
+                    Deny machine
+                  </PendingButton>
+                </div>
+              )}
+            </div>
+          )}
 
-        {!loadError && challenge?.status === "approved" && (
-          <div className="stack-sm">
-            <h1 className="text-h2">Approved</h1>
-            <p className="text-secondary">{machine} can finish bootstrap. You can close this.</p>
-          </div>
-        )}
+          {!loadError && challenge?.status === "approved" && (
+            <div className="stack-sm">
+              <h1 className="text-h2">Machine approved</h1>
+              <p className="text-secondary">{machine} can finish bootstrap. You can close this tab.</p>
+            </div>
+          )}
 
-        {!loadError && challenge?.status === "claimed" && (
-          <div className="stack-sm">
-            <h1 className="text-h2">Already used</h1>
-            <p className="text-secondary">That approval was claimed. Start a new bootstrap if you need another machine.</p>
-          </div>
-        )}
+          {!loadError && challenge?.status === "claimed" && (
+            <div className="stack-sm">
+              <h1 className="text-h2">Already used</h1>
+              <p className="text-secondary">That approval was claimed. Start a new bootstrap if you need another machine.</p>
+            </div>
+          )}
 
-        {!loadError && challenge?.status === "denied" && (
-          <div className="stack-sm">
-            <h1 className="text-h2">Denied</h1>
-            <p className="text-secondary">{machine} did not get access.</p>
-          </div>
-        )}
-      </div>
-    </main>
+          {!loadError && challenge?.status === "denied" && (
+            <div className="stack-sm">
+              <h1 className="text-h2">Machine denied</h1>
+              <p className="text-secondary">{machine} did not get access.</p>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

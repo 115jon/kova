@@ -13,22 +13,22 @@ const ERROR_MESSAGES: Record<string, { title: string; description: string }> = {
   internal_server_error: {
     title: "Authentication failed",
     description:
-      "Something went wrong on our end while processing your sign-in. Please try again or use a different method.",
+      "Something went wrong on our end while signing you in. Try again, or use a different sign-in method.",
   },
   access_denied: {
     title: "Access denied",
     description:
-      "You denied permission to the requested account. If this was a mistake, try signing in again.",
+      "You didn't allow access to that account. If that was a mistake, sign in again.",
   },
   oauth_error: {
-    title: "OAuth error",
+    title: "Provider error",
     description:
-      "The sign-in provider returned an error. Please try again or contact support.",
+      "The sign-in provider returned an error. Try again in a minute.",
   },
   unknown_error: {
     title: "Unexpected error",
     description:
-      "An unexpected error occurred during sign-in. Please try again.",
+      "Something unexpected stopped your sign-in. Try again.",
   },
 };
 
@@ -37,30 +37,33 @@ function AuthErrorPage() {
   const info =
     ERROR_MESSAGES[error as keyof typeof ERROR_MESSAGES] ?? {
       title: "Unexpected error",
-      description: "An unexpected error occurred during sign-in. Please try again.",
+      description: "Something unexpected stopped your sign-in. Try again.",
     };
 
   return (
-    <main className="center-screen">
-      <div className="card public-card stack">
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          <KovaLogo size={48} />
-        </div>
-
-        <div className="stack-sm" style={{ textAlign: "center" }}>
-          <h1 className="text-h2">{info.title}</h1>
-          <p className="text-secondary">{info.description}</p>
-          {error !== "unknown_error" && (
-            <p className="text-sm text-tertiary">
-              Error code: <code>{error}</code>
-            </p>
-          )}
-        </div>
-
-        <Link className="btn btn-secondary btn-block" to="/sign-in">
-          <ArrowLeft /> Back to sign in
+    <div className="app-auth-shell is-kova">
+      <header className="app-auth-brand">
+        <Link to="/" aria-label="Kova home">
+          <KovaLogo size={26} variant="full" />
         </Link>
-      </div>
-    </main>
+      </header>
+      <main className="app-auth-stage">
+        <div className="card public-card stack">
+          <div className="stack-sm">
+            <h1 className="text-h2">{info.title}</h1>
+            <p className="text-secondary">{info.description}</p>
+            {error !== "unknown_error" && (
+              <p className="text-sm text-tertiary">
+                Error code: <code>{error}</code>
+              </p>
+            )}
+          </div>
+
+          <Link className="btn btn-secondary btn-lg btn-block" to="/sign-in">
+            <ArrowLeft /> Back to sign in
+          </Link>
+        </div>
+      </main>
+    </div>
   );
 }

@@ -1,7 +1,9 @@
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Modal, ModalHeader } from "@/components/Modal";
+import { PendingButton, SkeletonList } from "@/components/ui";
 import { useApiKeys, useDeleteApiKey } from "@/hooks/use-api-keys";
 import { apiKey, useActiveOrganization } from "@/lib/auth-client";
+import { Reveal } from "@/lib/motion";
 import { queryClient } from "@/lib/query-client";
 import { apiKeyKeys } from "@/lib/query-keys";
 import { createFileRoute } from "@tanstack/react-router";
@@ -134,7 +136,7 @@ function CreateKeyForm({
   }, []);
 
   return (
-    <section className="card card-flush" style={{ marginBottom: 20 }} aria-labelledby="new-api-key-title">
+    <section className="card card-flush" style={{ marginBottom: "var(--space-6)" }} aria-labelledby="new-api-key-title">
       <div className="panel-header">
         <h2 className="panel-title" id="new-api-key-title"><Key /> New API key</h2>
       </div>
@@ -173,9 +175,9 @@ function CreateKeyForm({
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="btn btn-primary" disabled={loading} onClick={handleCreate}>
-          {loading ? "Creating…" : <><Plus /> Create</>}
-        </button>
+        <PendingButton pending={loading} pendingLabel="Creating…" onClick={handleCreate}>
+          <Plus /> Create API key
+        </PendingButton>
       </div>
       </div>
     </section>
@@ -205,7 +207,7 @@ function ApiKeysPage() {
   }, [activeOrgId, deleteKey]);
 
   return (
-    <div>
+    <Reveal variant="up">
       {revealKey && (
         <KeyRevealModal keyValue={revealKey} onClose={() => setRevealKey(null)} />
       )}
@@ -222,12 +224,11 @@ function ApiKeysPage() {
 
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Security</p>
           <h1 className="page-title">API keys</h1>
           <p className="page-subtitle">
             {activeOrg
               ? (<span className="row" style={{ gap: 6 }}><Building2 size={14} aria-hidden="true" /><span>Keys for <strong className="text-strong">{activeOrg.name}</strong></span></span>)
-              : "Server-to-server access tokens — shown once on creation"
+              : "Server-to-server keys. Kova shows each key once, when you create it."
             }
           </p>
         </div>
@@ -237,14 +238,17 @@ function ApiKeysPage() {
             className="btn btn-secondary btn-icon"
             onClick={() => void queryClient.invalidateQueries({ queryKey: apiKeyKeys.list({ organizationId: activeOrgId }) })}
             disabled={isLoading}
+            aria-busy={isLoading || undefined}
             title="Refresh"
             aria-label="Refresh API keys"
           >
-            <RotateCcw className={isLoading ? "spin" : ""} />
+            <RotateCcw />
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={creating}>
-            <Plus /> Create API key
-          </button>
+          {(isLoading || keys.length > 0) && (
+            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={creating}>
+              <Plus /> Create API key
+            </button>
+          )}
         </div>
       </header>
 
@@ -257,92 +261,95 @@ function ApiKeysPage() {
       )}
 
       {(error || deleteKey.error) && (
-        <p className="alert alert-danger" role="alert" style={{ marginBottom: 16 }}>
+        <p className="alert alert-danger" role="alert" style={{ marginBottom: "var(--space-6)" }}>
           <AlertCircle /> {error?.message ?? deleteKey.error?.message}
         </p>
       )}
 
       <div className="card card-flush">
         {isLoading ? (
-          <div className="skeleton-rows" role="status" aria-label="Loading API keys">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={4} label="Loading API keys" />
         ) : keys.length === 0 ? (
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true"><Key /></span>
             <p className="empty-state-title">No API keys yet</p>
             <p className="empty-state-body">
-              API keys allow your backend services to authenticate against this platform without a browser session.
+              Create a key and your backend services can call Kova without a browser session.
             </p>
+            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)} disabled={creating}>
+              <Plus /> Create API key
+            </button>
           </div>
         ) : (
-          <table className="data-table is-stackable">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Key prefix</th>
-                <th>Created</th>
-                <th>Expires</th>
-                <th>Last used</th>
-                <th><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map(k => {
-                const expired = k.expiresAt ? new Date(k.expiresAt) < new Date() : false;
-                const revoking = deleteKey.isPending && deleteKey.variables?.id === k.id;
-                return (
-                  <tr key={k.id}>
-                    <td data-label="Name">
-                      <div className="row">
-                        <span className="cell-primary truncate">{k.name ?? "Unnamed key"}</span>
-                        {!k.enabled && <span className="badge badge-neutral">Disabled</span>}
-                      </div>
-                    </td>
-                    <td data-label="Key prefix">
-                      <span className="mono-chip">
-                        {k.prefix ? `${k.prefix}_` : ""}{k.start ?? "••••••••"}…
-                      </span>
-                    </td>
-                    <td data-label="Created" className="cell-meta">{fmt(String(k.createdAt))}</td>
-                    <td data-label="Expires" className="cell-meta">
-                      {k.expiresAt
-                        ? expired
-                          ? <span className="text-danger">{fmt(String(k.expiresAt))} (expired)</span>
-                          : <span>{fmt(String(k.expiresAt))}</span>
-                        : <span className="badge badge-neutral">Never</span>
-                      }
-                    </td>
-                    <td data-label="Last used" className="cell-meta">
-                      {relativeTime(k.lastRequest ? String(k.lastRequest) : null)}
-                      {k.requestCount > 0 && (
-                        <span className="text-sm" style={{ marginInlineStart: 6 }}>
-                          ({k.requestCount.toLocaleString()} reqs)
+          <div className="table-scroll">
+            <table className="data-table is-stackable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Key prefix</th>
+                  <th>Created</th>
+                  <th>Expires</th>
+                  <th>Last used</th>
+                  <th><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {keys.map(k => {
+                  const expired = k.expiresAt ? new Date(k.expiresAt) < new Date() : false;
+                  const revoking = deleteKey.isPending && deleteKey.variables?.id === k.id;
+                  return (
+                    <tr key={k.id}>
+                      <td data-label="Name">
+                        <div className="row">
+                          <span className="cell-primary truncate">{k.name ?? "Unnamed key"}</span>
+                          {!k.enabled && <span className="badge badge-neutral">Disabled</span>}
+                        </div>
+                      </td>
+                      <td data-label="Key prefix">
+                        <span className="mono-chip">
+                          {k.prefix ? `${k.prefix}_` : ""}{k.start ?? "••••••••"}…
                         </span>
-                      )}
-                    </td>
-                    <td className="cell-actions">
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        disabled={revoking}
-                        onClick={() => setRevokeTarget(k as ApiKey)}
-                        title="Revoke key"
-                      >
-                        <Trash2 />
-                        {revoking ? "Revoking…" : "Revoke"}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td data-label="Created" className="cell-meta">{fmt(String(k.createdAt))}</td>
+                      <td data-label="Expires" className="cell-meta">
+                        {k.expiresAt
+                          ? expired
+                            ? <span className="text-danger">{fmt(String(k.expiresAt))} (expired)</span>
+                            : <span>{fmt(String(k.expiresAt))}</span>
+                          : <span className="badge badge-neutral">Never</span>
+                        }
+                      </td>
+                      <td data-label="Last used" className="cell-meta">
+                        {relativeTime(k.lastRequest ? String(k.lastRequest) : null)}
+                        {k.requestCount > 0 && (
+                          <span className="text-sm" style={{ marginInlineStart: 6 }}>
+                            ({k.requestCount.toLocaleString()} reqs)
+                          </span>
+                        )}
+                      </td>
+                      <td className="cell-actions">
+                        <PendingButton
+                          variant="danger"
+                          size="sm"
+                          pending={revoking}
+                          pendingLabel={<><Trash2 /> Revoking…</>}
+                          onClick={() => setRevokeTarget(k as ApiKey)}
+                          title="Revoke key"
+                        >
+                          <Trash2 /> Revoke
+                        </PendingButton>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {/* Usage info */}
-      <section className="card card-flush" style={{ marginTop: 20 }} aria-labelledby="api-key-usage-title">
+      <section className="card card-flush" style={{ marginTop: "var(--space-6)" }} aria-labelledby="api-key-usage-title">
         <div className="panel-header">
           <h2 className="panel-title" id="api-key-usage-title">Using an API key</h2>
         </div>
@@ -352,6 +359,6 @@ function ApiKeysPage() {
         </pre>
         </div>
       </section>
-    </div>
+    </Reveal>
   );
 }

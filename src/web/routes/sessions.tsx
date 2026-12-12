@@ -1,6 +1,8 @@
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { SkeletonList } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useRevokeAllOtherSessions, useRevokeSession, useSessions } from "@/hooks/use-sessions";
+import { Reveal } from "@/lib/motion";
 import { sessionKeys } from "@/lib/query-keys";
 import { relativeTime } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
@@ -117,75 +119,78 @@ function SessionsTable({
 }) {
   return (
     <div className="card card-flush">
-      <table className="data-table is-stackable">
-        <thead>
-          <tr>
-            <th>Device</th>
-            <th>User</th>
-            <th>Location</th>
-            <th>Active</th>
-            <th>Expires</th>
-            <th><span className="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {sessions.map(s => {
-            const revoking = revokingId === s.id;
-            const unknownDevice = s.deviceLabel === "Unknown device";
-            return (
-              <tr key={s.id}>
-                <td>
-                  <div className="row" style={{ gap: 10 }}>
-                    <span className={`icon-tile icon-tile-sm ${s.isCurrent ? "" : "tone-neutral"}`} aria-hidden="true">
-                      <DeviceIcon type={s.deviceType} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className={unknownDevice ? "text-tertiary" : "text-strong"}>{s.deviceLabel}</p>
-                      {s.isCurrent && (
-                        <span className="badge badge-info" style={{ marginTop: 4 }}><Zap /> Current</span>
-                      )}
+      <div className="table-scroll">
+        <table className="data-table is-stackable">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>User</th>
+              <th>Location</th>
+              <th>Active</th>
+              <th>Expires</th>
+              <th><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessions.map(s => {
+              const revoking = revokingId === s.id;
+              const unknownDevice = s.deviceLabel === "Unknown device";
+              return (
+                <tr key={s.id}>
+                  <td>
+                    <div className="row" style={{ gap: 10 }}>
+                      <span className={`icon-tile icon-tile-sm ${s.isCurrent ? "" : "tone-neutral"}`} aria-hidden="true">
+                        <DeviceIcon type={s.deviceType} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className={unknownDevice ? "text-tertiary" : "text-strong"}>{s.deviceLabel}</p>
+                        {s.isCurrent && (
+                          <span className="badge badge-info" style={{ marginTop: 4 }}><Zap /> Current</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td>
-                  <div className="row" style={{ gap: 10 }}>
-                    <UserAvatar src={s.userImage ?? null} name={s.userName} size={28} />
-                    <div className="min-w-0">
-                      <p className="text-strong truncate">{s.userName}</p>
-                      <p className="text-mono text-tertiary truncate">{s.userEmail}</p>
+                  </td>
+                  <td>
+                    <div className="row" style={{ gap: 10 }}>
+                      <UserAvatar src={s.userImage ?? null} name={s.userName} size={28} />
+                      <div className="min-w-0">
+                        <p className="text-strong truncate">{s.userName}</p>
+                        <p className="text-mono text-tertiary truncate">{s.userEmail}</p>
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td data-label="Location" className="cell-location">
-                  {s.geoLocation && (
-                    <p>{s.geoFlag && <span aria-hidden="true">{s.geoFlag} </span>}{s.geoLocation}</p>
-                  )}
-                  {s.ipAddress && <p className="text-mono text-tertiary truncate" title={s.ipAddress}>{s.ipAddress}</p>}
-                  {!s.geoLocation && !s.ipAddress && <span className="text-tertiary">—</span>}
-                </td>
-                <td className="cell-meta cell-inline">
-                  <span className="cell-prefix">Active </span>{relativeTime(new Date(s.updatedAt).toISOString())}
-                </td>
-                <td className="cell-meta cell-inline">
-                  <span className="cell-prefix">expires </span>{relativeTime(new Date(s.expiresAt).toISOString())}
-                </td>
-                <td className="cell-actions">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm btn-icon"
-                    disabled={revoking}
-                    onClick={() => onRevoke(s.id)}
-                    title={s.isCurrent ? "You cannot revoke your own current session" : "Revoke this session"}
-                    aria-label={s.isCurrent ? "Revoke current session" : `Revoke session for ${s.userName}`}
-                  >
-                    {revoking ? <RefreshCw className="spin" /> : <X />}
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  </td>
+                  <td data-label="Location" className="cell-location">
+                    {s.geoLocation && (
+                      <p>{s.geoFlag && <span aria-hidden="true">{s.geoFlag} </span>}{s.geoLocation}</p>
+                    )}
+                    {s.ipAddress && <p className="text-mono text-tertiary truncate" title={s.ipAddress}>{s.ipAddress}</p>}
+                    {!s.geoLocation && !s.ipAddress && <span className="text-tertiary">—</span>}
+                  </td>
+                  <td className="cell-meta cell-inline">
+                    <span className="cell-prefix">Active </span>{relativeTime(new Date(s.updatedAt).toISOString())}
+                  </td>
+                  <td className="cell-meta cell-inline">
+                    <span className="cell-prefix">expires </span>{relativeTime(new Date(s.expiresAt).toISOString())}
+                  </td>
+                  <td className="cell-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm btn-icon"
+                      disabled={revoking}
+                      aria-busy={revoking || undefined}
+                      onClick={() => onRevoke(s.id)}
+                      title={s.isCurrent ? "You cannot revoke your own current session" : "Revoke this session"}
+                      aria-label={s.isCurrent ? "Revoke current session" : `Revoke session for ${s.userName}`}
+                    >
+                      <X />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -279,7 +284,7 @@ function SessionsPage() {
   const groupedOthers = Object.values(userGroups).flatMap(g => g.sessions);
 
   return (
-    <div>
+    <Reveal variant="up">
       {confirmState && (
         <ConfirmModal
           title={confirmState.title}
@@ -293,15 +298,8 @@ function SessionsPage() {
 
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Platform</p>
           <h1 className="page-title">Sessions</h1>
-          {loading ? (
-            <p className="page-subtitle"><span className="skeleton" style={{ height: 14, width: 200 }} /></p>
-          ) : (
-            <p className="page-subtitle tabular">
-              {`${sessions.length} active session${sessions.length !== 1 ? "s" : ""} across ${Object.keys(userGroups).length + (currentSession ? 1 : 0)} user${Object.keys(userGroups).length + (currentSession ? 1 : 0) !== 1 ? "s" : ""}`}
-            </p>
-          )}
+          <p className="page-subtitle">Devices that are signed in to your applications right now.</p>
         </div>
 
         <div className="page-header-actions">
@@ -310,9 +308,10 @@ function SessionsPage() {
               type="button"
               className="btn btn-danger"
               disabled={revokingAll}
+              aria-busy={revokingAll || undefined}
               onClick={revokeAllOthers}
             >
-              {revokingAll ? <RefreshCw className="spin" /> : <Shield />}
+              <Shield />
               Revoke all other sessions
             </button>
           )}
@@ -322,19 +321,18 @@ function SessionsPage() {
             className="btn btn-secondary btn-icon"
             onClick={() => void qc.invalidateQueries({ queryKey: sessionKeys.all })}
             disabled={loading}
+            aria-busy={loading || undefined}
             title="Refresh"
             aria-label="Refresh sessions"
           >
-            <RefreshCw className={loading ? "spin" : ""} />
+            <RefreshCw />
           </button>
         </div>
       </header>
 
       {loading && (
         <div className="card card-flush">
-          <div className="skeleton-rows" role="status" aria-label="Loading sessions">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={4} label="Loading sessions" />
         </div>
       )}
 
@@ -349,7 +347,7 @@ function SessionsPage() {
       )}
 
       {!loading && currentSession && (
-        <section className="stack-sm" style={{ marginBottom: 24 }} aria-labelledby="sessions-current">
+        <section className="stack-sm" style={{ marginBottom: "var(--space-6)" }} aria-labelledby="sessions-current">
           <h2 className="text-h3" id="sessions-current">Your current session</h2>
           <SessionsTable sessions={[currentSession]} revokingId={revokingId} onRevoke={revoke} />
         </section>
@@ -362,7 +360,17 @@ function SessionsPage() {
         </section>
       )}
 
+      {!loading && sessions.length > 0 && (
+        <div className="card card-flush" style={{ marginTop: "var(--space-6)" }}>
+          <div className="panel-footer">
+            <span className="text-sm text-tertiary tabular">
+              {`${sessions.length} active session${sessions.length !== 1 ? "s" : ""} across ${Object.keys(userGroups).length + (currentSession ? 1 : 0)} user${Object.keys(userGroups).length + (currentSession ? 1 : 0) !== 1 ? "s" : ""}`}
+            </span>
+          </div>
+        </div>
+      )}
+
       <ToastGroup toasts={toasts} onDismiss={dismissToast} />
-    </div>
+    </Reveal>
   );
 }

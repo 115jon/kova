@@ -1,5 +1,6 @@
 import { authErrorMessage, KovaAuthProvider, SignIn, SignUp, useSession } from "@115jon/kova-react";
 import { AccountChooser } from "@/components/AccountChooser";
+import { KovaLogo } from "@/components/KovaLogo";
 import {
   appSignInLook,
   appSignInProviders,
@@ -19,7 +20,7 @@ import {
   type AuthPage as AuthPageMode,
   type SignInRouteSearch,
 } from "@/lib/sign-in-redirect";
-import { useHydrated, useNavigate } from "@tanstack/react-router";
+import { Link, useHydrated, useNavigate } from "@tanstack/react-router";
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
@@ -76,10 +77,11 @@ function currentOrigin() {
 // SDK social-buttons adds the "Continue with " prefix.
 const KOVA_PROVIDERS = CONFIGURED_PROVIDERS.map((p) => ({ id: p.id, label: p.name }));
 
-// Gives the card its title ("Sign in to Kova") and mark, like an app's page.
+// Gives the card its title ("Sign in to Kova"). No mark in the card: the
+// lockup in the page header is the only logo on the page.
 const KOVA_APP_APPEARANCE: AppAppearance = {
   displayName: "Kova",
-  logoUrl: "/favicon.svg",
+  logoUrl: null,
   faviconUrl: null,
   primaryColor: null,
   backgroundColor: null,
@@ -112,7 +114,13 @@ function KovaAuthPage({ search, mode }: { search: SignInRouteSearch; mode: AuthP
   // theme script), so the shell never flashes the wrong scheme.
   return (
     <div className="app-auth-shell is-kova">
+      <header className="app-auth-brand">
+        <Link to="/" aria-label="Kova home">
+          <KovaLogo size={26} variant="full" />
+        </Link>
+      </header>
       <main className="app-auth-stage">
+
         {hydrated ? (
           <KovaAuthProvider
             authUrl={currentOrigin()}

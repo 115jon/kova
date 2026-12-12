@@ -1,3 +1,4 @@
+import { PendingButton, SkeletonList } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import { exportAuditLogs, flattenAuditPages, useAuditFacets, useAuditLogs } from "@/hooks/use-audit-logs";
 import {
@@ -21,6 +22,7 @@ import {
   validateAuditSearch,
 } from "@/lib/audit";
 import { useActiveOrganization } from "@/lib/auth-client";
+import { Reveal } from "@/lib/motion";
 import type { AuditLogFilters } from "@/lib/query-keys";
 import { auditKeys } from "@/lib/query-keys";
 import { relativeTime } from "@/lib/utils";
@@ -54,7 +56,7 @@ export const Route = createFileRoute("/audit-logs")({
 
 // ── Action metadata ───────────────────────────────────────────────────────────
 
-type BadgeTone = "success" | "danger" | "warning" | "info" | "neutral";
+type BadgeTone = "success" | "danger" | "warning" | "neutral";
 
 interface ActionMeta {
   label: string;
@@ -63,13 +65,13 @@ interface ActionMeta {
 }
 
 const ACTION_MAP: Record<string, ActionMeta> = {
-  "user.signIn": { label: "Signed in", icon: <LogIn />, tone: "info" },
+  "user.signIn": { label: "Signed in", icon: <LogIn />, tone: "neutral" },
   "user.signOut": { label: "Signed out", icon: <LogOut />, tone: "neutral" },
   "user.signUp": { label: "Account created", icon: <UserPlus />, tone: "success" },
   "user.signInFailed": { label: "Failed sign-in", icon: <Ban />, tone: "danger" },
   "user.passwordChanged": { label: "Password changed", icon: <Shield />, tone: "warning" },
   "user.passwordSet": { label: "Password set", icon: <Shield />, tone: "warning" },
-  "app.signIn": { label: "Signed in to app", icon: <LogIn />, tone: "info" },
+  "app.signIn": { label: "Signed in to app", icon: <LogIn />, tone: "neutral" },
   "app.signOut": { label: "Signed out of app", icon: <LogOut />, tone: "neutral" },
   "app.consentGranted": { label: "Allowed app", icon: <Shield />, tone: "neutral" },
   "session.ended": { label: "Session ended", icon: <Activity />, tone: "neutral" },
@@ -77,13 +79,13 @@ const ACTION_MAP: Record<string, ActionMeta> = {
   "twoFactor.enabled": { label: "2FA enabled", icon: <Shield />, tone: "success" },
   "twoFactor.disabled": { label: "2FA disabled", icon: <Shield />, tone: "warning" },
   "twoFactor.challengeFailed": { label: "Failed 2FA", icon: <Ban />, tone: "danger" },
-  "security.signInAlertSent": { label: "Sign-in alert sent", icon: <Mail />, tone: "info" },
+  "security.signInAlertSent": { label: "Sign-in alert sent", icon: <Mail />, tone: "neutral" },
   "security.signOutEverywhere": { label: "Signed out everywhere", icon: <LogOut />, tone: "warning" },
   "device.approved": { label: "Machine approved", icon: <Shield />, tone: "success" },
   "apiKey.created": { label: "API key created", icon: <Key />, tone: "success" },
   "apiKey.revoked": { label: "API key revoked", icon: <Key />, tone: "danger" },
   "org.created": { label: "Org created", icon: <Building2 />, tone: "success" },
-  "member.invited": { label: "Member invited", icon: <UserPlus />, tone: "info" },
+  "member.invited": { label: "Member invited", icon: <UserPlus />, tone: "neutral" },
   "member.joined": { label: "Member joined", icon: <User />, tone: "success" },
   "member.removed": { label: "Member removed", icon: <User />, tone: "danger" },
   "member.roleChanged": { label: "Role changed", icon: <Shield />, tone: "warning" },
@@ -523,16 +525,15 @@ function AuditLogsPage() {
       : `${logs.length} event${logs.length === 1 ? "" : "s"} shown${hasNextPage ? ", more available" : ""}`;
 
   return (
-    <div>
+    <Reveal variant="up">
       {/* Header */}
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Security</p>
           <h1 className="page-title">Audit logs</h1>
           <p className="page-subtitle">
             {activeOrg ? (
               <>Events for <strong className="text-strong">{activeOrg.name}</strong></>
-            ) : "All platform events: sign-ins, key operations, org changes, admin actions"}
+            ) : "Every sign-in, key change, organization change and admin action."}
           </p>
         </div>
         <div className="page-header-actions">
@@ -556,10 +557,11 @@ function AuditLogsPage() {
               void qc.invalidateQueries({ queryKey: auditKeys.facets() });
             }}
             disabled={isFetching}
+            aria-busy={isFetching || undefined}
             title="Refresh"
             aria-label="Refresh"
           >
-            <RefreshCw className={isFetching ? "spin" : undefined} />
+            <RefreshCw />
           </button>
         </div>
       </header>
@@ -768,14 +770,12 @@ function AuditLogsPage() {
       )}
 
       {/* Error */}
-      {error && <p className="alert alert-danger" role="alert" style={{ marginBottom: "var(--space-3)" }}><Ban /> {error.message}</p>}
+      {error && <p className="alert alert-danger" role="alert" style={{ marginBottom: "var(--space-4)" }}><Ban /> {error.message}</p>}
 
       {/* Table */}
       <div className="card card-flush">
         {isLoading ? (
-          <div className="skeleton-rows" role="status" aria-label="Loading audit logs">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={8} label="Loading audit logs" />
         ) : logs.length === 0 ? (
           filtered ? (
             <div className="empty-state">
@@ -813,23 +813,21 @@ function AuditLogsPage() {
           </div>
         )}
 
-        {/* Load more */}
-        {hasNextPage && !isLoading && (
-          <div className="panel-footer" style={{ justifyContent: "center" }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>
-              {isFetchingNextPage ? "Loading…" : "Load more"}
-            </button>
+        {/* Count and load more */}
+        {!isLoading && (logs.length > 0 || hasNextPage) && (
+          <div className="panel-footer">
+            <span className="text-sm text-tertiary tabular">
+              Showing {logs.length} event{logs.length !== 1 ? "s" : ""}
+              {hasNextPage ? ", more available" : ""}
+            </span>
+            {hasNextPage && (
+              <PendingButton variant="secondary" size="sm" onClick={() => void fetchNextPage()} pending={isFetchingNextPage} pendingLabel="Loading…">
+                Load more
+              </PendingButton>
+            )}
           </div>
         )}
       </div>
-
-      {/* Row count */}
-      {!isLoading && logs.length > 0 && (
-        <p className="text-sm text-tertiary" style={{ marginTop: 10, textAlign: "end" }}>
-          Showing {logs.length} event{logs.length !== 1 ? "s" : ""}
-          {hasNextPage ? " — more available" : ""}
-        </p>
-      )}
-    </div>
+    </Reveal>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * Organization logo, or the org's initial in a rounded-square accent tile.
+ * Organization logo, or the org's initial in a rounded-square tile.
  * Square (not round) so orgs read differently from people at a glance.
  */
 

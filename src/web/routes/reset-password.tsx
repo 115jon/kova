@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertCircle, ArrowLeft, CheckCircle } from "lucide-react";
+import { AlertCircle, CheckCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { KovaLogo } from "@/components/KovaLogo";
+import { PendingButton } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { validatePassword } from "@/lib/password";
 import { buildAuthPagePath, validateResetPasswordSearch } from "@/lib/sign-in-redirect";
@@ -24,35 +25,43 @@ function ResetPasswordPage() {
   const [done, setDone] = useState(false);
 
   return (
-    <main className="center-screen">
-      <div className="card public-card stack">
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          <KovaLogo size={48} />
-        </div>
+    <div className="app-auth-shell is-kova">
+      <header className="app-auth-brand">
+        <Link to="/" aria-label="Kova home">
+          <KovaLogo size={26} variant="full" />
+        </Link>
+      </header>
+      <main className="app-auth-stage">
+        <div className="card public-card stack">
+          <div className="stack-sm">
+            <h1 className="text-h2">Reset your password</h1>
+            <p className="text-secondary">
+              {token && !expired
+                ? "Choose a new password for your Kova account."
+                : "Enter your email and we will send you a link to choose a new one."}
+            </p>
+          </div>
 
-        <div className="stack-sm" style={{ textAlign: "center" }}>
-          <h1 className="text-h2">Reset your password</h1>
+          {token && !expired ? (
+            <NewPasswordForm
+              token={token}
+              signInHref={pk && !redirect_url ? undefined : signInHref}
+              done={done}
+              onDone={() => setDone(true)}
+              onExpired={() => setExpired(true)}
+            />
+          ) : (
+            <RequestForm context={context} notice={expired || error ? EXPIRED : ""} />
+          )}
         </div>
-
-        {token && !expired ? (
-          <NewPasswordForm
-            token={token}
-            signInHref={pk && !redirect_url ? undefined : signInHref}
-            done={done}
-            onDone={() => setDone(true)}
-            onExpired={() => setExpired(true)}
-          />
-        ) : (
-          <RequestForm context={context} notice={expired || error ? EXPIRED : ""} />
-        )}
 
         {!done && (
-          <Link className="btn btn-secondary btn-block" to="/sign-in" search={context}>
-            <ArrowLeft /> Back to sign in
-          </Link>
+          <p className="app-auth-aside">
+            <Link to="/sign-in" search={context}>Back to sign in</Link>
+          </p>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
 
@@ -102,9 +111,9 @@ function RequestForm({ context, notice }: { context: Context; notice: string }) 
           required
         />
       </div>
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-        {busy ? "Sending..." : "Send reset link"}
-      </button>
+      <PendingButton type="submit" variant="accent" size="lg" block pending={busy} pendingLabel="Sending…">
+        Send reset link
+      </PendingButton>
     </form>
   );
 }
@@ -139,9 +148,9 @@ function NewPasswordForm({ token, signInHref, done, onDone, onExpired }: { token
       <>
         <p className="alert alert-success" role="status"><CheckCircle /> Your password is updated.</p>
         {signInHref ? (
-          <a className="btn btn-primary btn-block" href={signInHref}>Sign in</a>
+          <a className="btn btn-accent btn-lg btn-block" href={signInHref}>Sign in</a>
         ) : (
-          <p>Go back to where you were signing in and try again.</p>
+          <p className="text-secondary">Go back to where you were signing in and try again.</p>
         )}
       </>
     );
@@ -174,9 +183,9 @@ function NewPasswordForm({ token, signInHref, done, onDone, onExpired }: { token
           required
         />
       </div>
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-        {busy ? "Saving..." : "Update password"}
-      </button>
+      <PendingButton type="submit" variant="accent" size="lg" block pending={busy} pendingLabel="Saving…">
+        Update password
+      </PendingButton>
     </form>
   );
 }

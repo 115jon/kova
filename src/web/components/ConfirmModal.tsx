@@ -6,9 +6,9 @@
  *
  *   {pending && (
  *     <ConfirmModal
- *       title="Delete endpoint?"
- *       body="This action cannot be undone."
- *       confirmLabel="Delete"
+ *       title="Delete this endpoint?"
+ *       body="Kova stops sending events to it. This can't be undone."
+ *       confirmLabel="Delete endpoint"
  *       onConfirm={() => void doDelete(pending)}
  *       onClose={() => setPending(null)}
  *     />
@@ -16,6 +16,7 @@
  */
 
 import { Modal, ModalHeader, useModalClose } from "@/components/Modal";
+import { PendingButton } from "@/components/ui";
 import { AlertTriangle } from "lucide-react";
 
 interface ConfirmModalProps {
@@ -56,13 +57,13 @@ export function ConfirmModal({
 function ConfirmActions({ confirmLabel, onConfirm, loading }: { confirmLabel: string; onConfirm: () => void; loading: boolean }) {
   const close = useModalClose();
   return (
-    <div className="modal-footer" style={{ paddingTop: 24 }}>
+    <div className="modal-footer">
       <button type="button" className="btn btn-secondary" onClick={close} disabled={loading}>
         Cancel
       </button>
-      <button type="button" className="btn btn-danger" disabled={loading} onClick={onConfirm}>
-        {loading ? "Working…" : confirmLabel}
-      </button>
+      <PendingButton variant="danger" pending={loading} pendingLabel="Working…" onClick={onConfirm}>
+        {confirmLabel}
+      </PendingButton>
     </div>
   );
 }

@@ -2,8 +2,10 @@ import { AvatarUpload } from "@/components/AvatarUpload";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Modal, ModalHeader } from "@/components/Modal";
 import { OrgAvatar } from "@/components/OrgAvatar";
+import { PendingButton, Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import { organization } from "@/lib/auth-client";
+import { Reveal } from "@/lib/motion";
 import { relativeTime, sentenceCase } from "@/lib/utils";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -101,9 +103,9 @@ function InviteModal({ orgId, teams, onClose, onInvited }: {
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={loading || !email || success}>
-            <Mail /> {loading ? "Sending…" : "Send invite"}
-          </button>
+          <PendingButton type="submit" disabled={!email || success} pending={loading} pendingLabel={<><Mail /> Sending…</>}>
+            <Mail /> Send invite
+          </PendingButton>
         </div>
       </form>
     </Modal>
@@ -148,9 +150,9 @@ function CreateTeamModal({ orgId, onClose, onCreated }: { orgId: string; onClose
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={loading || !name}>
-            <Plus /> {loading ? "Creating…" : "Create team"}
-          </button>
+          <PendingButton type="submit" disabled={!name} pending={loading} pendingLabel={<><Plus /> Creating…</>}>
+            <Plus /> Create team
+          </PendingButton>
         </div>
       </form>
     </Modal>
@@ -224,7 +226,7 @@ function AddTeamMemberModal({ teamId, orgId, members, currentTeamUserIds, onClos
               return (
                 <label key={m.id} className="row" style={{
                   gap: 10, padding: "8px 10px", borderRadius: "var(--radius-md)", cursor: "pointer",
-                  background: checked ? "var(--color-accent-soft)" : "transparent",
+                  background: checked ? "var(--color-surface-raised)" : "transparent",
                 }}>
                   <input type="checkbox" checked={checked} onChange={() => toggle(uid)} />
                   <UserAvatar src={(m.user as any)?.image ?? null} name={m.user?.name ?? uid} size={32} />
@@ -240,9 +242,9 @@ function AddTeamMemberModal({ teamId, orgId, members, currentTeamUserIds, onClos
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={loading || !selected.size}>
-            <UserPlus /> {loading ? "Adding…" : `Add ${selected.size > 0 ? `(${selected.size})` : ""}`}
-          </button>
+          <PendingButton type="submit" disabled={!selected.size} pending={loading} pendingLabel={<><UserPlus /> Adding…</>}>
+            <UserPlus /> {`Add ${selected.size > 0 ? `(${selected.size})` : ""}`}
+          </PendingButton>
         </div>
       </form>
     </Modal>
@@ -333,9 +335,9 @@ function CreateRoleModal({ orgId, onClose, onCreated }: { orgId: string; onClose
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={loading || !roleName}>
-            <Shield /> {loading ? "Creating…" : "Create role"}
-          </button>
+          <PendingButton type="submit" disabled={!roleName} pending={loading} pendingLabel={<><Shield /> Creating…</>}>
+            <Shield /> Create role
+          </PendingButton>
         </div>
       </form>
     </Modal>
@@ -426,15 +428,13 @@ function OrgAuditLog({ orgId }: { orgId: string }) {
       <div className="card card-flush">
         <div className="panel-header">
           <h2 className="panel-title"><ClipboardList /> Recent activity</h2>
-          <button type="button" className="btn btn-subtle btn-icon btn-sm" onClick={() => fetchLogs(true)} disabled={loading} title="Refresh" aria-label="Refresh activity">
-            <RefreshCw className={loading ? "spin" : ""} />
+          <button type="button" className="btn btn-subtle btn-icon btn-sm" onClick={() => fetchLogs(true)} disabled={loading} aria-busy={loading || undefined} title="Refresh" aria-label="Refresh activity">
+            <RefreshCw />
           </button>
         </div>
 
         {loading ? (
-          <div className="skeleton-rows" role="status" aria-label="Loading activity">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={5} label="Loading activity" />
         ) : logs.length === 0 ? (
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true"><ClipboardList /></span>
@@ -442,56 +442,58 @@ function OrgAuditLog({ orgId }: { orgId: string }) {
             <p className="empty-state-body">Nothing has been recorded for this organization.</p>
           </div>
         ) : (
-          <table className="data-table is-stackable">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Event</th>
-                <th>Actor</th>
-                <th>Target</th>
-                <th>IP</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map(row => (
-                <tr key={row.id}>
-                  <td data-label="When" className="cell-meta">
-                    <span title={new Date(row.createdAt).toLocaleString()}>
-                      {relativeTime(new Date(row.createdAt).toISOString())}
-                    </span>
-                  </td>
-                  <td data-label="Event">
-                    <ActionBadge action={row.action} />
-                  </td>
-                  <td data-label="Actor">
-                    <div className="row">
-                      <UserAvatar src={row.actorImage ?? null} name={row.actorName ?? row.actor} size={24} />
-                      <span className="truncate" style={{ maxWidth: 160 }}>
-                        {row.actorName ?? row.actorEmail ?? row.actor}
-                      </span>
-                    </div>
-                  </td>
-                  <td data-label="Target">
-                    {row.targetLabel
-                      ? <span className="truncate" style={{ display: "block", maxWidth: 180 }}>{row.targetLabel}</span>
-                      : row.targetId
-                        ? <code>{row.targetId.slice(0, 10)}…</code>
-                        : <span className="text-tertiary">—</span>}
-                  </td>
-                  <td data-label="IP" className="text-mono text-tertiary">
-                    {row.ipAddress ?? "—"}
-                  </td>
+          <div className="table-scroll">
+            <table className="data-table is-stackable">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Event</th>
+                  <th>Actor</th>
+                  <th>Target</th>
+                  <th>IP</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {logs.map(row => (
+                  <tr key={row.id}>
+                    <td data-label="When" className="cell-meta">
+                      <span title={new Date(row.createdAt).toLocaleString()}>
+                        {relativeTime(new Date(row.createdAt).toISOString())}
+                      </span>
+                    </td>
+                    <td data-label="Event">
+                      <ActionBadge action={row.action} />
+                    </td>
+                    <td data-label="Actor">
+                      <div className="row">
+                        <UserAvatar src={row.actorImage ?? null} name={row.actorName ?? row.actor} size={24} />
+                        <span className="truncate" style={{ maxWidth: 160 }}>
+                          {row.actorName ?? row.actorEmail ?? row.actor}
+                        </span>
+                      </div>
+                    </td>
+                    <td data-label="Target">
+                      {row.targetLabel
+                        ? <span className="truncate" style={{ display: "block", maxWidth: 180 }}>{row.targetLabel}</span>
+                        : row.targetId
+                          ? <code>{row.targetId.slice(0, 10)}…</code>
+                          : <span className="text-tertiary">—</span>}
+                    </td>
+                    <td data-label="IP" className="text-mono text-tertiary">
+                      {row.ipAddress ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {nextCursor && !loading && (
           <div className="panel-footer" style={{ justifyContent: "center" }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => fetchLogs(false)} disabled={loadingMore}>
-              {loadingMore ? "Loading…" : "Load more"}
-            </button>
+            <PendingButton variant="secondary" size="sm" onClick={() => fetchLogs(false)} pending={loadingMore} pendingLabel="Loading…">
+              Load more
+            </PendingButton>
           </div>
         )}
       </div>
@@ -578,9 +580,7 @@ function TeamsTab({ orgId, members }: { orgId: string; members: any[] }) {
 
   if (loading) return (
     <div className="card card-flush">
-      <div className="skeleton-rows" role="status" aria-label="Loading teams">
-        <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-      </div>
+      <SkeletonList rows={4} label="Loading teams" />
     </div>
   );
 
@@ -685,7 +685,7 @@ function PermBadge({ resource, actions }: { resource: string; actions: string[] 
     <span className="row" style={{ gap: 4 }}>
       <span className="text-sm text-tertiary">{sentenceCase(resource)}:</span>
       {actions.map(a => (
-        <span key={a} className="badge badge-info">{sentenceCase(a)}</span>
+        <span key={a} className="badge badge-neutral">{sentenceCase(a)}</span>
       ))}
     </span>
   );
@@ -735,9 +735,7 @@ function RolesTab({ orgId }: { orgId: string }) {
 
   if (loading) return (
     <div className="card card-flush">
-      <div className="skeleton-rows" role="status" aria-label="Loading roles">
-        <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-      </div>
+      <SkeletonList rows={4} label="Loading roles" />
     </div>
   );
 
@@ -901,15 +899,15 @@ function LogoCard({ orgId, logo, name, onLogoChange }: LogoCardProps) {
       {/* Remove action — only visible when a logo URL is set */}
       {logo && (
         <div className="panel-footer">
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            disabled={logoRemoving}
+          <PendingButton
+            variant="danger"
+            size="sm"
+            pending={logoRemoving}
+            pendingLabel={<><Trash2 /> Removing…</>}
             onClick={handleRemoveLogo}
           >
-            <Trash2 />
-            {logoRemoving ? "Removing…" : "Remove logo"}
-          </button>
+            <Trash2 /> Remove logo
+          </PendingButton>
         </div>
       )}
     </div>
@@ -1026,18 +1024,16 @@ function OrgDetailPage() {
   };
 
   if (loading) return (
-    <div role="status" aria-label="Loading organization">
-      <span className="skeleton" style={{ height: 14, width: 140, marginBottom: 16 }} />
-      <div className="row" style={{ gap: 14, marginBottom: 24 }}>
-        <span className="skeleton" style={{ height: 48, width: 48, flexShrink: 0 }} />
-        <span className="skeleton" style={{ height: 28, width: 220 }} />
+    <SkeletonGroup label="Loading organization">
+      <Skeleton variant="line" width={140} style={{ marginBottom: "var(--space-4)" }} />
+      <div aria-hidden="true" className="row" style={{ gap: 14, marginBottom: "var(--space-8)" }}>
+        <Skeleton variant="avatar" width={48} style={{ borderRadius: "var(--radius-md)" }} />
+        <Skeleton variant="line" width={220} height={28} />
       </div>
       <div className="card card-flush">
-        <div className="skeleton-rows">
-          <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-        </div>
+        {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="row" />)}
       </div>
-    </div>
+    </SkeletonGroup>
   );
 
   if (!org) return (
@@ -1058,7 +1054,7 @@ function OrgDetailPage() {
   ];
 
   return (
-    <div>
+    <Reveal variant="up">
       {showInvite && (
         <InviteModal orgId={orgId} teams={teams} onClose={() => setShowInvite(false)} onInvited={fetchOrg} />
       )}
@@ -1084,15 +1080,14 @@ function OrgDetailPage() {
               size={48}
             />
             <div className="min-w-0">
-              <p className="section-label">Organization</p>
               <h1 className="page-title">{org.name}</h1>
-              {org.slug && <p className="page-subtitle"><span className="text-mono">{org.slug}</span></p>}
+              {org.slug && <p className="page-subtitle"><span className="mono-chip">{org.slug}</span></p>}
             </div>
           </div>
         </div>
       </header>
 
-      <div className="tabs" role="tablist" aria-label="Organization sections" style={{ marginBottom: 20 }}>
+      <div className="tabs" role="tablist" aria-label="Organization sections" style={{ marginBottom: "var(--space-6)" }}>
         {TABS.map(t => (
           <button
             key={t.key}
@@ -1116,7 +1111,7 @@ function OrgDetailPage() {
               <Users /> {members.length} member{members.length !== 1 ? "s" : ""}
             </h2>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowInvite(true)}>
-              <UserPlus /> Invite
+              <UserPlus /> Invite member
             </button>
           </div>
           {members.map((m: any) => (
@@ -1158,7 +1153,7 @@ function OrgDetailPage() {
           <div className="panel-header">
             <h2 className="panel-title"><Mail /> Pending invitations</h2>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowInvite(true)}>
-              <Mail /> Invite
+              <Mail /> Invite member
             </button>
           </div>
           {invitations.length === 0 ? (
@@ -1204,7 +1199,7 @@ function OrgDetailPage() {
 
       {/* Settings tab */}
       {activeTab === "settings" && (
-        <div className="stack">
+        <div className="stack-lg">
           <LogoCard
             orgId={orgId}
             logo={(org as any).logo ?? null}
@@ -1232,16 +1227,16 @@ function OrgDetailPage() {
                 {saveErr && <ErrBanner msg={saveErr} />}
               </div>
               <div className="panel-footer">
-                <button type="submit" className="btn btn-primary" disabled={saveLoading}>
-                  {saveLoading ? "Saving…" : "Save changes"}
-                </button>
+                <PendingButton type="submit" pending={saveLoading} pendingLabel="Saving…">
+                  Save changes
+                </PendingButton>
               </div>
             </form>
           </div>
 
           <div className="card card-flush">
             <div className="panel-header">
-              <h2 className="panel-title" style={{ color: "var(--color-danger-text)" }}>
+              <h2 className="panel-title text-danger">
                 <AlertCircle /> Danger zone
               </h2>
             </div>
@@ -1258,6 +1253,6 @@ function OrgDetailPage() {
           </div>
         </div>
       )}
-    </div>
+    </Reveal>
   );
 }

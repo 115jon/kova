@@ -1,4 +1,5 @@
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { SkeletonList } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import {
   useBanUser,
@@ -7,6 +8,7 @@ import {
   useUnbanUser,
   useUsers,
 } from "@/hooks/use-users";
+import { Reveal } from "@/lib/motion";
 import { userKeys } from "@/lib/query-keys";
 import { relativeTime, sentenceCase } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
@@ -108,7 +110,7 @@ function UsersPage() {
     "";
 
   return (
-    <div>
+    <Reveal variant="up">
       {confirmState && (
         <ConfirmModal
           title={confirmState.title}
@@ -120,9 +122,8 @@ function UsersPage() {
       )}
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Platform</p>
           <h1 className="page-title">Users</h1>
-          <p className="page-subtitle tabular">{total.toLocaleString()} total</p>
+          <p className="page-subtitle">Everyone who has signed up to your applications.</p>
         </div>
         <div className="page-header-actions">
           <button
@@ -132,13 +133,14 @@ function UsersPage() {
             title="Refresh"
             aria-label="Refresh users"
             disabled={isFetching}
+            aria-busy={isFetching || undefined}
           >
-            <RefreshCw className={isFetching ? "spin" : ""} />
+            <RefreshCw />
           </button>
         </div>
       </header>
 
-      <div className="input-icon" style={{ marginBottom: 16 }}>
+      <div className="input-icon" style={{ marginBottom: "var(--space-4)" }}>
         <Search aria-hidden="true" />
         <input
           id="user-search"
@@ -152,7 +154,7 @@ function UsersPage() {
       </div>
 
       {(actionError || error) && (
-        <div className="stack-sm" style={{ marginBottom: 16 }}>
+        <div className="stack-sm" style={{ marginBottom: "var(--space-4)" }}>
           {actionError && <p className="alert alert-danger" role="alert"><Ban /> {actionError}</p>}
           {error && <p className="alert alert-danger" role="alert"><Ban /> {error.message}</p>}
         </div>
@@ -160,9 +162,7 @@ function UsersPage() {
 
       <div className="card card-flush">
         {isLoading ? (
-          <div className="skeleton-rows" role="status" aria-label="Loading users">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={6} label="Loading users" />
         ) : users.length === 0 ? (
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true"><Search /></span>
@@ -172,128 +172,136 @@ function UsersPage() {
             </p>
           </div>
         ) : (
-          <table className="data-table is-stackable">
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Role</th>
-                <th>Verified</th>
-                <th>Status</th>
-                <th>Joined</th>
-                <th><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map(u => {
-                const open = () => navigate({ to: "/users/$userId", params: { userId: u.id } });
-                return (
-                  <tr
-                    key={u.id}
-                    className="is-clickable"
-                    tabIndex={0}
-                    onClick={open}
-                    onKeyDown={e => { if (e.key === "Enter" && e.target === e.currentTarget) open(); }}
-                    title="View user details"
-                  >
-                    <td>
-                      <div className="row" style={{ gap: 10 }}>
-                        <UserAvatar src={u.image} name={u.name} size={28} />
-                        <div className="min-w-0">
-                          <p className="text-strong truncate">{u.name}</p>
-                          <p className="text-mono text-tertiary truncate" style={{ fontSize: 12 }}>{u.email}</p>
+          <div className="table-scroll">
+            <table className="data-table is-stackable">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Verified</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map(u => {
+                  const open = () => navigate({ to: "/users/$userId", params: { userId: u.id } });
+                  return (
+                    <tr
+                      key={u.id}
+                      className="is-clickable"
+                      tabIndex={0}
+                      onClick={open}
+                      onKeyDown={e => { if (e.key === "Enter" && e.target === e.currentTarget) open(); }}
+                      title="View user details"
+                    >
+                      <td>
+                        <div className="row" style={{ gap: 10 }}>
+                          <UserAvatar src={u.image} name={u.name} size={28} />
+                          <div className="min-w-0">
+                            <p className="text-strong truncate">{u.name}</p>
+                            <p className="text-mono text-tertiary truncate">{u.email}</p>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="cell-inline">
-                      <span className={`badge ${u.role === "admin" ? "badge-info" : "badge-neutral"}`}>{sentenceCase(u.role)}</span>
-                    </td>
-                    <td className="cell-inline">
-                      <span className={`badge ${u.emailVerified ? "badge-success" : "badge-warning"}`}>
-                        {u.emailVerified ? "Verified" : "Pending"}
-                      </span>
-                    </td>
-                    <td className="cell-inline">
-                      {u.banned
-                        ? <span className="badge badge-danger">Banned</span>
-                        : <span className="badge badge-success">Active</span>}
-                    </td>
-                    <td className="cell-meta"><span className="cell-prefix">Joined </span>{relativeTime(u.createdAt)}</td>
-                    <td className="cell-actions">
-                      <div className="row cell-actions-row" onClick={e => e.stopPropagation()}>
-                        {u.role !== "admin" ? (
+                      </td>
+                      <td className="cell-inline">
+                        <span className={`badge ${"badge-neutral"}`}>{sentenceCase(u.role)}</span>
+                      </td>
+                      <td className="cell-inline">
+                        <span className={`badge ${u.emailVerified ? "badge-success" : "badge-warning"}`}>
+                          {u.emailVerified ? "Verified" : "Pending"}
+                        </span>
+                      </td>
+                      <td className="cell-inline">
+                        {u.banned
+                          ? <span className="badge badge-danger">Banned</span>
+                          : <span className="badge badge-success">Active</span>}
+                      </td>
+                      <td className="cell-meta"><span className="cell-prefix">Joined </span>{relativeTime(u.createdAt)}</td>
+                      <td className="cell-actions">
+                        <div className="row cell-actions-row" onClick={e => e.stopPropagation()}>
+                          {u.role !== "admin" ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={mutatingUserId === u.id}
+                              onClick={e => setRole(u.id, "admin", e)}
+                              title="Make admin"
+                            >
+                              Make admin
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={mutatingUserId === u.id}
+                              onClick={e => setRole(u.id, "user", e)}
+                              title="Remove admin"
+                            >
+                              Make user
+                            </button>
+                          )}
+                          {u.banned ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={mutatingUserId === u.id}
+                              onClick={e => unbanUser(u.id, e)}
+                              title="Unban"
+                            >
+                              Unban
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm btn-icon"
+                              disabled={mutatingUserId === u.id}
+                              onClick={e => banUser(u.id, e)}
+                              title="Ban user"
+                              aria-label={`Ban ${u.name}`}
+                            >
+                              <Ban />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-danger btn-sm btn-icon"
                             disabled={mutatingUserId === u.id}
-                            onClick={e => setRole(u.id, "admin", e)}
-                            title="Make admin"
+                            onClick={e => deleteUser(u.id, u.name, e)}
+                            title="Delete user"
+                            aria-label={`Delete ${u.name}`}
                           >
-                            Make admin
+                            <Trash2 />
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={mutatingUserId === u.id}
-                            onClick={e => setRole(u.id, "user", e)}
-                            title="Remove admin"
-                          >
-                            Make user
-                          </button>
-                        )}
-                        {u.banned ? (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={mutatingUserId === u.id}
-                            onClick={e => unbanUser(u.id, e)}
-                            title="Unban"
-                          >
-                            Unban
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm btn-icon"
-                            disabled={mutatingUserId === u.id}
-                            onClick={e => banUser(u.id, e)}
-                            title="Ban user"
-                            aria-label={`Ban ${u.name}`}
-                          >
-                            <Ban />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm btn-icon"
-                          disabled={mutatingUserId === u.id}
-                          onClick={e => deleteUser(u.id, u.name, e)}
-                          title="Delete user"
-                          aria-label={`Delete ${u.name}`}
-                        >
-                          <Trash2 />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
 
-        {pages > 1 && (
+        {!isLoading && total > 0 && (
           <div className="panel-footer">
-            <span className="text-sm text-tertiary tabular">Page {page + 1} of {pages}</span>
-            <button type="button" className="btn btn-secondary btn-sm btn-icon" aria-label="Previous page" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
-              <ChevronLeft />
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm btn-icon" aria-label="Next page" disabled={page >= pages - 1} onClick={() => setPage(p => p + 1)}>
-              <ChevronRight />
-            </button>
+            <span className="text-sm text-tertiary tabular">
+              {pages > 1 ? `Page ${page + 1} of ${pages} · ` : ""}{total.toLocaleString()} {total === 1 ? "user" : "users"}
+            </span>
+            {pages > 1 && (
+              <>
+                <button type="button" className="btn btn-secondary btn-sm btn-icon" aria-label="Previous page" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
+                  <ChevronLeft />
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm btn-icon" aria-label="Next page" disabled={page >= pages - 1} onClick={() => setPage(p => p + 1)}>
+                  <ChevronRight />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
-    </div>
+    </Reveal>
   );
 }

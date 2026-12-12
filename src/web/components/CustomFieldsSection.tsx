@@ -32,6 +32,7 @@ import {
   useMyFields,
   useUpdateMyFields
 } from "@/hooks/use-additional-fields";
+import { PendingButton, SkeletonList } from "@/components/ui";
 import {
   AlertCircle,
   Check,
@@ -261,18 +262,15 @@ function FieldRow({ def, currentValue, onSave }: FieldRowProps) {
           <>
             {/* Save button — only visible when dirty */}
             {isDirty && (
-              <button
+              <PendingButton
                 id={`field-${def.key}-save`}
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={status === "saving"}
+                size="sm"
+                pending={status === "saving"}
+                pendingLabel={<><Save /> Saving…</>}
                 onClick={() => void handleSave()}
               >
-                {status === "saving"
-                  ? <><RefreshCw className="spin" /> Saving…</>
-                  : <><Save /> Save</>
-                }
-              </button>
+                <Save /> Save
+              </PendingButton>
             )}
 
             {/* Reset to default — only visible when not at the default already */}
@@ -360,11 +358,7 @@ export function CustomFieldsSection() {
 
   if (isLoading) {
     return (
-      <div className="skeleton-rows" role="status" aria-label="Loading profile fields">
-        <span className="skeleton" />
-        <span className="skeleton" />
-        <span className="skeleton" />
-      </div>
+      <SkeletonList rows={3} label="Loading profile fields" />
     );
   }
 
@@ -387,9 +381,9 @@ export function CustomFieldsSection() {
         gap: 10,
         padding: "12px var(--space-5)",
         borderBottom: "1px solid var(--color-border)",
-        background: "var(--color-accent-soft)",
+        background: "var(--color-surface-raised)",
       }}>
-        <Info size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: "var(--color-accent-text)" }} />
+        <Info size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: "var(--color-text-tertiary)" }} />
         <p className="text-sm text-secondary">
           These fields are stored as extensible metadata on your account.
           They are accessible to applications via the API.

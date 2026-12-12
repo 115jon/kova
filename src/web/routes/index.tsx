@@ -1,5 +1,7 @@
+import { Skeleton, SkeletonList } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useOverviewStats } from "@/hooks/use-overview";
+import { Reveal } from "@/lib/motion";
 import { relativeTime, sentenceCase } from "@/lib/utils";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Activity, Globe, Shield, Users } from "lucide-react";
@@ -40,12 +42,11 @@ function OverviewPage() {
   const recentUsers = stats?.recentUsers ?? [];
 
   return (
-    <div>
+    <Reveal variant="up">
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Platform</p>
           <h1 className="page-title">Overview</h1>
-          <p className="page-subtitle">System health at a glance</p>
+          <p className="page-subtitle">Users, sessions and sign-in providers across every application.</p>
         </div>
       </header>
 
@@ -53,10 +54,10 @@ function OverviewPage() {
         {isLoading ? (
           [0, 1, 2, 3].map(i => (
             <div key={i} className="card stat-card" aria-hidden="true">
-              <span className="skeleton" style={{ width: 36, height: 36, borderRadius: "var(--radius-md)" }} />
+              <Skeleton variant="avatar" width={36} style={{ borderRadius: "var(--radius-md)" }} />
               <div className="stack-sm" style={{ flex: 1 }}>
-                <span className="skeleton" style={{ width: "60%", height: 13 }} />
-                <span className="skeleton" style={{ width: "40%", height: 24 }} />
+                <Skeleton variant="line" width="60%" height={13} />
+                <Skeleton variant="line" width="40%" height={24} />
               </div>
             </div>
           ))
@@ -81,9 +82,7 @@ function OverviewPage() {
           <h2 className="panel-title" id="recent-signups">Recent signups</h2>
         </div>
         {isLoading ? (
-          <div className="skeleton-rows" aria-label="Loading recent signups" role="status">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={5} label="Loading recent signups" />
         ) : isError ? (
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true"><Users /></span>
@@ -97,6 +96,7 @@ function OverviewPage() {
             <p className="empty-state-body">New sign-ups across your apps show up here.</p>
           </div>
         ) : (
+          <div className="table-scroll">
           <table className="data-table is-stackable">
             <thead>
               <tr>
@@ -121,14 +121,12 @@ function OverviewPage() {
                     <td>
                       <div className="row" style={{ gap: 10 }}>
                         <UserAvatar src={u.image ?? null} name={u.name} size={28} />
-                        <span className="text-strong truncate">{u.name}</span>
+                        <span className="cell-primary truncate">{u.name}</span>
                       </div>
                     </td>
                     <td><span className="text-mono">{u.email}</span></td>
                     <td className="cell-inline">
-                      <span className={`badge ${u.role === "admin" ? "badge-info" : "badge-neutral"}`}>
-                        {sentenceCase(u.role)}
-                      </span>
+                      <span className="badge badge-neutral">{sentenceCase(u.role)}</span>
                     </td>
                     <td className="cell-meta cell-inline"><span className="cell-prefix">Joined </span>{relativeTime(u.createdAt)}</td>
                   </tr>
@@ -136,8 +134,9 @@ function OverviewPage() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </section>
-    </div>
+    </Reveal>
   );
 }

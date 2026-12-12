@@ -10,7 +10,7 @@ interface UserAvatarProps {
   style?: React.CSSProperties;
 }
 
-/** The user's OAuth photo, or their initial in a round accent tile. */
+/** The user's OAuth photo, or their initial in a round paper chip. */
 export function UserAvatar({ src, name, size = 32, style }: UserAvatarProps) {
   const [imgError, setImgError] = useState(false);
   const initial = (name ?? "?")[0]?.toUpperCase() ?? "?";

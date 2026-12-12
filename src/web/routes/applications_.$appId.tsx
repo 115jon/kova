@@ -2,6 +2,7 @@ import { AppLogo } from "@/components/AppLogo";
 import { ProviderIcon } from "@/components/BrandIcons";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Modal, ModalHeader } from "@/components/Modal";
+import { PendingButton, ProgressBar, Skeleton, SkeletonGroup, SkeletonList } from "@/components/ui";
 import { UserAvatar } from "@/components/UserAvatar";
 import {
   useApplication,
@@ -16,6 +17,7 @@ import {
   type Application, type AppOAuthProvider,
 } from "@/hooks/use-applications";
 import { useSession } from "@/lib/auth-client";
+import { Reveal } from "@/lib/motion";
 import { CONFIGURED_PROVIDERS, type ProviderId } from "@/lib/providers";
 import { relativeTime, sentenceCase } from "@/lib/utils";
 import { appSignInLook, DEFAULT_BACKGROUND, DEFAULT_PRIMARY } from "@/lib/app-sign-in";
@@ -67,7 +69,7 @@ function OkBanner({ msg }: { msg: string }) {
 
 function PlanBadge({ plan }: { plan: string }) {
   const TONE: Record<string, string> = {
-    free: "badge-neutral", starter: "badge-info",
+    free: "badge-neutral", starter: "badge-neutral",
     pro: "badge-warning", enterprise: "badge-success",
   };
   return <span className={`badge ${TONE[plan] ?? "badge-neutral"}`}>{sentenceCase(plan)}</span>;
@@ -81,7 +83,7 @@ function StatCard({ label, value, icon: Icon, tone = "", loading = false }: {
       <span className={`icon-tile ${tone}`} aria-hidden="true"><Icon strokeWidth={1.75} /></span>
       <div>
         <p className="stat-label">{label}</p>
-        {loading ? <span className="skeleton" style={{ height: 28, width: 48 }} /> : <p className="stat-value">{value}</p>}
+        {loading ? <Skeleton variant="line" width={48} height={28} /> : <p className="stat-value">{value}</p>}
       </div>
     </div>
   );
@@ -286,9 +288,7 @@ function UsersTab({ app }: { app: Application }) {
       {/* Table */}
       <div className="card card-flush">
         {isLoading ? (
-          <div className="skeleton-rows" role="status" aria-label="Loading members">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={5} label="Loading members" />
         ) : !data?.members.length ? (
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true"><Users /></span>
@@ -296,73 +296,75 @@ function UsersTab({ app }: { app: Application }) {
             <p className="empty-state-body">People who sign up to this app appear here.</p>
           </div>
         ) : (
-          <table className="data-table is-stackable">
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Role</th>
-                <th>Joined</th>
-                <th>Sessions</th>
-                <th><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.members.map(m => (
-                <tr key={m.membershipId}>
-                  <td data-label="User">
-                    <Link
-                      to="/applications/$appId/users/$userId"
-                      params={{ appId: app.id, userId: m.userId }}
-                      className="row"
-                      style={{ gap: 10, textDecoration: "none" }}
-                    >
-                      <UserAvatar src={m.image} name={m.name ?? m.email ?? "?"} size={28} />
-                      <div className="min-w-0">
-                        <p className="text-strong truncate">
-                          {m.name ?? "—"}
-                          {m.banned ? <span className="badge badge-danger" style={{ marginInlineStart: 6 }}>Banned</span> : null}
-                        </p>
-                        <p className="text-mono text-tertiary truncate">{m.email}</p>
-                      </div>
-                    </Link>
-                  </td>
-                  <td data-label="Role">
-                    <select className="select" aria-label={`Role for ${m.name ?? m.email}`} style={{ height: 32, width: 120 }}
-                      value={m.role}
-                      onChange={e => changeRole.mutate({ appId: app.id, userId: m.userId, role: e.target.value })}>
-                      <option value="owner">Owner</option>
-                      <option value="admin">Admin</option>
-                      <option value="member">Member</option>
-                    </select>
-                  </td>
-                  <td data-label="Joined" className="cell-meta">
-                    {relativeTime(new Date(m.joinedAt).toISOString())}
-                  </td>
-                  <td data-label="Sessions" className="cell-num">{m.sessionCount}</td>
-                  <td className="cell-actions">
-                    <div className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
-                      {m.banned ? (
-                        <button type="button" className="btn btn-secondary btn-sm" title="Unban"
-                          onClick={() => setConfirm({ title: "Unban user?", body: `Remove ban from ${m.name ?? m.email}?`, onConfirm: () => unban.mutate({ appId: app.id, userId: m.userId }) })}>
-                          <ShieldOff /> Unban
-                        </button>
-                      ) : (
-                        <button type="button" className="btn btn-secondary btn-sm" title="Ban"
-                          onClick={() => setConfirm({ title: `Ban ${m.name ?? m.email}?`, body: "All their sessions will be revoked.", onConfirm: () => ban.mutate({ appId: app.id, userId: m.userId }) })}>
-                          <Ban /> Ban
-                        </button>
-                      )}
-                      <button type="button" className="btn btn-danger btn-sm btn-icon" title="Remove from app"
-                        aria-label={`Remove ${m.name ?? m.email} from app`}
-                        onClick={() => setConfirm({ title: "Remove member?", body: `${m.name ?? m.email} will lose access to this app.`, onConfirm: () => remove.mutate({ appId: app.id, userId: m.userId }) })}>
-                        <X />
-                      </button>
-                    </div>
-                  </td>
+          <div className="table-scroll">
+            <table className="data-table is-stackable">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Joined</th>
+                  <th>Sessions</th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.members.map(m => (
+                  <tr key={m.membershipId}>
+                    <td data-label="User">
+                      <Link
+                        to="/applications/$appId/users/$userId"
+                        params={{ appId: app.id, userId: m.userId }}
+                        className="row"
+                        style={{ gap: 10, textDecoration: "none" }}
+                      >
+                        <UserAvatar src={m.image} name={m.name ?? m.email ?? "?"} size={28} />
+                        <div className="min-w-0">
+                          <p className="text-strong truncate">
+                            {m.name ?? "—"}
+                            {m.banned ? <span className="badge badge-danger" style={{ marginInlineStart: 6 }}>Banned</span> : null}
+                          </p>
+                          <p className="text-mono text-tertiary truncate">{m.email}</p>
+                        </div>
+                      </Link>
+                    </td>
+                    <td data-label="Role">
+                      <select className="select" aria-label={`Role for ${m.name ?? m.email}`} style={{ height: 32, width: 120 }}
+                        value={m.role}
+                        onChange={e => changeRole.mutate({ appId: app.id, userId: m.userId, role: e.target.value })}>
+                        <option value="owner">Owner</option>
+                        <option value="admin">Admin</option>
+                        <option value="member">Member</option>
+                      </select>
+                    </td>
+                    <td data-label="Joined" className="cell-meta">
+                      {relativeTime(new Date(m.joinedAt).toISOString())}
+                    </td>
+                    <td data-label="Sessions" className="cell-num">{m.sessionCount}</td>
+                    <td className="cell-actions">
+                      <div className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
+                        {m.banned ? (
+                          <button type="button" className="btn btn-secondary btn-sm" title="Unban"
+                            onClick={() => setConfirm({ title: "Unban user?", body: `Remove ban from ${m.name ?? m.email}?`, onConfirm: () => unban.mutate({ appId: app.id, userId: m.userId }) })}>
+                            <ShieldOff /> Unban
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-secondary btn-sm" title="Ban"
+                            onClick={() => setConfirm({ title: `Ban ${m.name ?? m.email}?`, body: "All their sessions will be revoked.", onConfirm: () => ban.mutate({ appId: app.id, userId: m.userId }) })}>
+                            <Ban /> Ban
+                          </button>
+                        )}
+                        <button type="button" className="btn btn-danger btn-sm btn-icon" title="Remove from app"
+                          aria-label={`Remove ${m.name ?? m.email} from app`}
+                          onClick={() => setConfirm({ title: "Remove member?", body: `${m.name ?? m.email} will lose access to this app.`, onConfirm: () => remove.mutate({ appId: app.id, userId: m.userId }) })}>
+                          <X />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         {data && data.pagination.pages > 1 && (
           <div className="panel-footer">
@@ -490,11 +492,12 @@ function AppearanceTab({ app, isPlatformAdmin = false, onFormChange }: { app: Ap
               {app.logo_url ? <img src={app.logo_url} alt="Current logo" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <ImageIcon size={24} className="text-tertiary" strokeWidth={1.5} aria-hidden="true" />}
             </div>
             <div className="row">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => logoRef.current?.click()} disabled={uploadLogo.isPending}>
-                {uploadLogo.isPending ? "Uploading…" : "Upload"}
-              </button>
+              <PendingButton variant="secondary" size="sm" onClick={() => logoRef.current?.click()} pending={uploadLogo.isPending} pendingLabel="Uploading…">
+                Upload
+              </PendingButton>
               {app.logo_url && <button type="button" className="btn btn-danger btn-sm btn-icon" aria-label="Remove logo" title="Remove logo" onClick={() => deleteLogo.mutate({ id: app.id })}><Trash2 /></button>}
             </div>
+            {uploadLogo.isPending && <ProgressBar label="Uploading logo" size="sm" tone="accent" style={{ width: "100%" }} />}
             <input ref={logoRef} type="file" accept={LOGO_TYPES.join(",")} aria-label="Upload logo" style={{ display: "none" }}
               onChange={e => { const f = e.target.files?.[0]; if (f) void uploadAsset("logo", f); e.currentTarget.value = ""; }} />
           </div>
@@ -506,11 +509,12 @@ function AppearanceTab({ app, isPlatformAdmin = false, onFormChange }: { app: Ap
               {app.favicon_url ? <img src={app.favicon_url} alt="Current favicon" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <ImageIcon size={16} className="text-tertiary" strokeWidth={1.5} aria-hidden="true" />}
             </div>
             <div className="row">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => faviconRef.current?.click()} disabled={uploadFavicon.isPending}>
-                {uploadFavicon.isPending ? "Uploading…" : "Upload"}
-              </button>
+              <PendingButton variant="secondary" size="sm" onClick={() => faviconRef.current?.click()} pending={uploadFavicon.isPending} pendingLabel="Uploading…">
+                Upload
+              </PendingButton>
               {app.favicon_url && <button type="button" className="btn btn-danger btn-sm btn-icon" aria-label="Remove favicon" title="Remove favicon" onClick={() => deleteFavicon.mutate({ id: app.id })}><Trash2 /></button>}
             </div>
+            {uploadFavicon.isPending && <ProgressBar label="Uploading favicon" size="sm" tone="accent" style={{ width: "100%" }} />}
             <input ref={faviconRef} type="file" accept=".png,.ico,.webp,image/png,image/x-icon,image/vnd.microsoft.icon,image/webp" aria-label="Upload favicon" style={{ display: "none" }}
               onChange={e => { const f = e.target.files?.[0]; if (f) void uploadAsset("favicon", f); e.currentTarget.value = ""; }} />
           </div>
@@ -597,7 +601,7 @@ function AppearanceTab({ app, isPlatformAdmin = false, onFormChange }: { app: Ap
       {ok && <OkBanner msg={ok} />}
       {err && <ErrBanner msg={err} />}
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="submit" className="btn btn-primary" disabled={update.isPending}>{update.isPending ? "Saving…" : "Save appearance"}</button>
+        <PendingButton type="submit" pending={update.isPending} pendingLabel="Saving…">Save appearance</PendingButton>
       </div>
     </form>
   );
@@ -679,7 +683,7 @@ function EmailTab({ app }: { app: Application }) {
       {ok && <OkBanner msg={ok} />}
       {err && <ErrBanner msg={err} />}
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="submit" className="btn btn-primary" disabled={update.isPending}>{update.isPending ? "Saving…" : "Save email settings"}</button>
+        <PendingButton type="submit" pending={update.isPending} pendingLabel="Saving…">Save email settings</PendingButton>
       </div>
     </form>
   );
@@ -731,9 +735,9 @@ function BillingTab({ app }: { app: Application }) {
           </div>
         </div>
         {app.stripe_customer_id && (
-          <button type="button" className="btn btn-secondary" onClick={handlePortal} disabled={portal.isPending}>
-            <CreditCard /> {portal.isPending ? "Opening…" : "Manage billing"}
-          </button>
+          <PendingButton variant="secondary" onClick={handlePortal} pending={portal.isPending} pendingLabel={<><CreditCard /> Opening…</>}>
+            <CreditCard /> Manage billing
+          </PendingButton>
         )}
       </div>
 
@@ -743,11 +747,11 @@ function BillingTab({ app }: { app: Application }) {
         {PLANS.map(plan => {
           const isCurrent = app.plan === plan.id;
           return (
-            <div key={plan.id} className="card stack" style={{ gap: 12, borderColor: isCurrent ? "var(--color-accent)" : undefined }}>
+            <div key={plan.id} className="card stack" style={{ gap: 12, borderColor: isCurrent ? "var(--color-btn-primary-bg)" : undefined }}>
               <div>
                 <div className="row-between">
                   <h3 className="text-h3">{plan.label}</h3>
-                  {isCurrent && <span className="badge badge-info">Current</span>}
+                  {isCurrent && <span className="badge badge-neutral">Current</span>}
                 </div>
                 <p className="text-secondary tabular" style={{ marginTop: 2 }}>{plan.price}</p>
               </div>
@@ -760,11 +764,11 @@ function BillingTab({ app }: { app: Application }) {
                 ))}
               </ul>
               {!isCurrent && plan.id !== "free" && plan.id !== "enterprise" && (
-                <button type="button" className="btn btn-secondary btn-block" style={{ marginTop: "auto" }}
+                <PendingButton variant="secondary" block style={{ marginTop: "auto" }}
                   onClick={() => handlePlan(`VITE_STRIPE_PRICE_${plan.id.toUpperCase()}`)}
-                  disabled={checkout.isPending}>
+                  pending={checkout.isPending}>
                   Upgrade to {plan.label}
-                </button>
+                </PendingButton>
               )}
               {plan.id === "enterprise" && !isCurrent && (
                 <a href="mailto:sales@example.com" className="btn btn-secondary btn-block" style={{ marginTop: "auto" }}>Contact sales</a>
@@ -923,9 +927,7 @@ function ProvidersTab({ app, onProvidersChange }: { app: Application; onProvider
 
   if (isLoading) return (
     <div className="card card-flush">
-      <div className="skeleton-rows" role="status" aria-label="Loading providers">
-        <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-      </div>
+      <SkeletonList rows={6} label="Loading providers" />
     </div>
   );
 
@@ -967,9 +969,9 @@ function ProvidersTab({ app, onProvidersChange }: { app: Application; onProvider
       {ok && <OkBanner msg={ok} />}
       {err && <ErrBanner msg={err} />}
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={setProviders.isPending}>
-          {setProviders.isPending ? "Saving…" : "Save provider settings"}
-        </button>
+        <PendingButton onClick={() => void save()} pending={setProviders.isPending} pendingLabel="Saving…">
+          Save provider settings
+        </PendingButton>
       </div>
     </div>
   );
@@ -1184,7 +1186,7 @@ function SettingsTab({ app }: { app: Application }) {
           {err && <ErrBanner msg={err} />}
         </div>
         <div className="panel-footer">
-          <button type="submit" className="btn btn-primary" disabled={update.isPending}>{update.isPending ? "Saving…" : "Save changes"}</button>
+          <PendingButton type="submit" pending={update.isPending} pendingLabel="Saving…">Save changes</PendingButton>
         </div>
       </form>
 
@@ -1211,9 +1213,10 @@ function SettingsTab({ app }: { app: Application }) {
           ) : (
             <>
               <p className="text-sm text-secondary">Rotating the secret key will immediately invalidate the current key. Any SDK consumers using the old secret will be locked out.</p>
-              <button type="button" className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={handleRotate} disabled={rotateSecret.isPending}>
-                <RefreshCw className={rotateSecret.isPending ? "spin" : undefined} /> {rotateSecret.isPending ? "Rotating…" : "Rotate secret key"}
-              </button>
+              <PendingButton variant="secondary" style={{ alignSelf: "flex-start" }} onClick={handleRotate} pending={rotateSecret.isPending} pendingLabel={<><RefreshCw /> Rotating…</>}>
+                <RefreshCw /> Rotate secret key
+              </PendingButton>
+              {rotateSecret.isPending && <ProgressBar label="Rotating secret key" size="sm" tone="accent" />}
             </>
           )}
         </div>
@@ -1256,18 +1259,18 @@ function SettingsTab({ app }: { app: Application }) {
               <p className="text-sm text-secondary">
                 Promoting issues a live publishable key and rotates the secret key. The current publishable key keeps working as a legacy alias, so installed clients and their sessions keep working. The current secret key stops working immediately.
               </p>
-              <button type="button" className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => { setEnvErr(""); setPromoteModal(true); }} disabled={promote.isPending}>
-                <Rocket /> {promote.isPending ? "Promoting…" : "Promote to production"}
-              </button>
+              <PendingButton variant="secondary" style={{ alignSelf: "flex-start" }} onClick={() => { setEnvErr(""); setPromoteModal(true); }} pending={promote.isPending} pendingLabel={<><Rocket /> Promoting…</>}>
+                <Rocket /> Promote to production
+              </PendingButton>
             </>
           )}
           {app.legacy_publishable_key && (
             <>
               <KeyRow label="Legacy publishable key" value={app.legacy_publishable_key} mono />
               <p className="text-sm text-secondary">Retire the legacy key once no installed client still sends it. Requests that use it will fail from then on.</p>
-              <button type="button" className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => { setEnvErr(""); setRetireModal(true); }} disabled={retireLegacy.isPending}>
-                <Ban /> {retireLegacy.isPending ? "Retiring…" : "Retire legacy key"}
-              </button>
+              <PendingButton variant="secondary" style={{ alignSelf: "flex-start" }} onClick={() => { setEnvErr(""); setRetireModal(true); }} pending={retireLegacy.isPending} pendingLabel={<><Ban /> Retiring…</>}>
+                <Ban /> Retire legacy key
+              </PendingButton>
             </>
           )}
           {envErr && <ErrBanner msg={envErr} />}
@@ -1291,9 +1294,9 @@ function SettingsTab({ app }: { app: Application }) {
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={() => setPromoteModal(false)} disabled={promote.isPending}>Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={handlePromote} disabled={promote.isPending}>
-              <Rocket /> {promote.isPending ? "Promoting…" : "Promote"}
-            </button>
+            <PendingButton onClick={handlePromote} pending={promote.isPending} pendingLabel={<><Rocket /> Promoting…</>}>
+              <Rocket /> Promote
+            </PendingButton>
           </div>
         </Modal>
       )}
@@ -1319,20 +1322,20 @@ function SettingsTab({ app }: { app: Application }) {
             <p className="text-sm text-secondary">Suspending will block all SDK sign-ins and show an error to end users. The app data is preserved.</p>
           )}
           {app.suspended_at ? (
-            <button type="button" className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => unsuspend.mutate({ id: app.id })} disabled={unsuspend.isPending}>
-              <ShieldOff /> {unsuspend.isPending ? "Unsuspending…" : "Unsuspend application"}
-            </button>
+            <PendingButton variant="secondary" style={{ alignSelf: "flex-start" }} onClick={() => unsuspend.mutate({ id: app.id })} pending={unsuspend.isPending} pendingLabel={<><ShieldOff /> Unsuspending…</>}>
+              <ShieldOff /> Unsuspend application
+            </PendingButton>
           ) : (
-            <button type="button" className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => suspend.mutate({ id: app.id })} disabled={suspend.isPending}>
-              <ShieldAlert /> {suspend.isPending ? "Suspending…" : "Suspend application"}
-            </button>
+            <PendingButton variant="secondary" style={{ alignSelf: "flex-start" }} onClick={() => suspend.mutate({ id: app.id })} pending={suspend.isPending} pendingLabel={<><ShieldAlert /> Suspending…</>}>
+              <ShieldAlert /> Suspend application
+            </PendingButton>
           )}
         </div>
       </section>
 
       {/* Delete */}
       <section className="card card-flush" aria-labelledby="settings-delete">
-        <div className="panel-header"><h2 className="panel-title" id="settings-delete"><Trash2 /> Delete application</h2></div>
+        <div className="panel-header"><h2 className="panel-title text-danger" id="settings-delete"><Trash2 /> Delete application</h2></div>
         <div className="panel-body stack">
           <p className="text-sm text-secondary">
             Permanently deletes the application and all associated users, sessions, and branding data. This action is irreversible.
@@ -1362,10 +1365,11 @@ function SettingsTab({ app }: { app: Application }) {
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={() => setDeleteModal(false)}>Cancel</button>
-            <button type="button" className="btn btn-danger"
-              disabled={deleteConfirm !== app.name || del.isPending} onClick={handleDelete}>
-              <Trash2 /> {del.isPending ? "Deleting…" : "Delete permanently"}
-            </button>
+            <PendingButton variant="danger"
+              disabled={deleteConfirm !== app.name} onClick={handleDelete}
+              pending={del.isPending} pendingLabel={<><Trash2 /> Deleting…</>}>
+              <Trash2 /> Delete permanently
+            </PendingButton>
           </div>
         </Modal>
       )}
@@ -1404,15 +1408,15 @@ function AppDetailPage() {
   ];
 
   if (isLoading) return (
-    <div role="status" aria-label="Loading application">
-      <span className="skeleton" style={{ height: 14, width: 140, marginBottom: 16 }} />
-      <div className="row" style={{ gap: 12, marginBottom: 24 }}>
-        <span className="skeleton" style={{ height: 40, width: 40, borderRadius: "var(--radius-md)", flexShrink: 0 }} />
-        <span className="skeleton" style={{ height: 28, width: 240 }} />
+    <SkeletonGroup label="Loading application">
+      <Skeleton variant="line" width={140} style={{ marginBottom: "var(--space-4)" }} />
+      <div aria-hidden="true" className="row" style={{ gap: 12, marginBottom: "var(--space-8)" }}>
+        <Skeleton variant="avatar" width={40} />
+        <Skeleton variant="line" width={240} height={28} />
       </div>
-      <span className="skeleton" style={{ height: 40, width: "100%", marginBottom: 24 }} />
-      <span className="skeleton" style={{ height: 160, width: "100%", borderRadius: "var(--radius-lg)" }} />
-    </div>
+      <Skeleton variant="line" width="100%" height={40} style={{ marginBottom: "var(--space-6)" }} />
+      <Skeleton variant="card" lines={3} />
+    </SkeletonGroup>
   );
 
   if (error || !app) return (
@@ -1438,26 +1442,30 @@ function AppDetailPage() {
   );
 
   return (
-    <div>
+    <Reveal variant="up">
       <Link to="/applications" className="back-link"><ArrowLeft /> Back to applications</Link>
 
       {/* Header */}
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Application</p>
           <div className="row" style={{ gap: 12 }}>
             <AppLogo name={app.display_name ?? app.name} logoUrl={app.logo_url} />
             <div className="min-w-0">
-              <h1 className="page-title">{app.display_name ?? app.name}</h1>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <h1 className="page-title">{app.display_name ?? app.name}</h1>
+                <span className={`badge ${app.environment === "production" ? "badge-success" : "badge-neutral"}`}>
+                  {sentenceCase(app.environment)}
+                </span>
+                {app.suspended_at && <span className="badge badge-danger">Suspended</span>}
+              </div>
               <p className="page-subtitle">
-                <span className="text-mono">{app.publishable_key}</span> · {sentenceCase(app.environment)}
+                <span className="mono-chip">{app.publishable_key}</span>
               </p>
             </div>
           </div>
         </div>
         <div className="page-header-actions">
           <PlanBadge plan={app.plan} />
-          {app.suspended_at && <span className="badge badge-danger">Suspended</span>}
         </div>
       </header>
 
@@ -1496,6 +1504,6 @@ function AppDetailPage() {
         {tab === "billing" && <BillingTab app={app} />}
         {tab === "settings" && <SettingsTab app={app} />}
       </div>
-    </div>
+    </Reveal>
   );
 }

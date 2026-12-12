@@ -1,6 +1,7 @@
 import { KovaLogo } from "@/components/KovaLogo";
+import { ProgressBar } from "@/components/ui";
 import { organization } from "@/lib/auth-client";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -38,51 +39,52 @@ function AcceptInvitationPage() {
   }, [invitationId]);
 
   return (
-    <main className="center-screen">
-      <div className="card public-card stack" style={{ textAlign: "center" }}>
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          <KovaLogo size={48} />
-        </div>
-
-        {status === "loading" && (
-          <div className="stack-sm" role="status">
-            <h1 className="text-h2">Accepting invitation…</h1>
-            <p className="text-secondary">Please wait</p>
-            <span className="skeleton" aria-hidden="true" style={{ height: 36, margin: "var(--space-2) auto 0", width: "100%" }} />
-          </div>
-        )}
-
-        {status === "success" && (
-          <div className="stack-sm" role="status">
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: "var(--space-2)" }}>
-              <span className="icon-tile icon-tile-lg tone-success" aria-hidden="true"><CheckCircle /></span>
-            </div>
-            <h1 className="text-h2">Welcome to {orgName}</h1>
-            <p className="text-secondary">
-              You've successfully joined. Redirecting to organizations…
-            </p>
-          </div>
-        )}
-
-        {status === "error" && (
-          <div className="stack">
-            <div className="stack-sm">
-              <div style={{ display: "flex", justifyContent: "center", marginBottom: "var(--space-2)" }}>
-                <span className="icon-tile icon-tile-lg tone-danger" aria-hidden="true"><XCircle /></span>
+    <div className="app-auth-shell is-kova">
+      <header className="app-auth-brand">
+        <Link to="/" aria-label="Kova home">
+          <KovaLogo size={26} variant="full" />
+        </Link>
+      </header>
+      <main className="app-auth-stage">
+        <div className="card public-card stack">
+          {status === "loading" && (
+            <div className="stack" role="status">
+              <div className="stack-sm">
+                <h1 className="text-h2">Accepting your invitation</h1>
+                <p className="text-secondary">This takes a moment.</p>
               </div>
-              <h1 className="text-h2">Invitation failed</h1>
-              <p className="text-secondary">{errorMsg}</p>
+              <ProgressBar label="Accepting invitation" tone="accent" />
             </div>
-            <button
-              className="btn btn-primary btn-block"
-              onClick={() => navigate({ to: "/sign-in" as any })}
-              type="button"
-            >
-              Go to sign in
-            </button>
-          </div>
-        )}
-      </div>
-    </main>
+          )}
+
+          {status === "success" && (
+            <div className="stack" role="status">
+              <span className="icon-tile icon-tile-lg tone-success" style={{ alignSelf: "flex-start" }} aria-hidden="true"><CheckCircle /></span>
+              <div className="stack-sm">
+                <h1 className="text-h2">You joined {orgName}</h1>
+                <p className="text-secondary">Taking you to your organizations.</p>
+              </div>
+            </div>
+          )}
+
+          {status === "error" && (
+            <div className="stack">
+              <span className="icon-tile icon-tile-lg tone-danger" style={{ alignSelf: "flex-start" }} aria-hidden="true"><XCircle /></span>
+              <div className="stack-sm">
+                <h1 className="text-h2">Couldn't accept this invitation</h1>
+                <p className="text-secondary">{errorMsg}</p>
+              </div>
+              <button
+                className="btn btn-accent btn-lg btn-block"
+                onClick={() => navigate({ to: "/sign-in" as any })}
+                type="button"
+              >
+                Sign in
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

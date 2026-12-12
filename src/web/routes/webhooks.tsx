@@ -1,5 +1,6 @@
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Modal, ModalHeader, ModalScrollBody } from "@/components/Modal";
+import { PendingButton, SkeletonList } from "@/components/ui";
 import {
   useCreateWebhook,
   useDeleteWebhook,
@@ -7,6 +8,7 @@ import {
   useWebhooks,
   type WebhookEndpoint,
 } from "@/hooks/use-webhooks";
+import { Reveal } from "@/lib/motion";
 import { webhookKeys } from "@/lib/query-keys";
 import { sentenceCase } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
@@ -99,7 +101,7 @@ const EVENT_CATALOG: EventDef[] = [
 
 // The dot is decoration only: the category label always sits next to it.
 const CATEGORY_META: Record<EventCategory, { label: string; color: string }> = {
-  auth: { label: "Auth", color: "var(--color-accent-text)" },
+  auth: { label: "Auth", color: "var(--color-text)" },
   "2fa": { label: "2FA", color: "var(--color-success-text)" },
   key: { label: "API key", color: "var(--color-warning-text)" },
   session: { label: "Session", color: "var(--color-text-secondary)" },
@@ -338,7 +340,7 @@ function CreateEndpointModal({ onClose, onCreated }: {
                         <span style={{ width: 8, height: 8, borderRadius: 2, flexShrink: 0, background: meta.color }} aria-hidden="true" />
                         <span className="text-strong" style={{ flex: 1 }}>{meta.label}</span>
                         {checkedCount > 0 && (
-                          <span className="badge badge-info tabular">{checkedCount}/{evs.length}</span>
+                          <span className="badge badge-neutral tabular">{checkedCount}/{evs.length}</span>
                         )}
                         {expanded ? <ChevronDown /> : <ChevronRight />}
                       </button>
@@ -372,14 +374,14 @@ function CreateEndpointModal({ onClose, onCreated }: {
 
       <div className="modal-footer">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={loading || (!allEvents && selectedEvents.size === 0)}
+        <PendingButton
+          pending={loading}
+          pendingLabel="Creating…"
+          disabled={!allEvents && selectedEvents.size === 0}
           onClick={() => void createEndpoint()}
         >
-          {loading ? "Creating…" : <><Plus /> Create endpoint</>}
-        </button>
+          <Plus /> Create endpoint
+        </PendingButton>
       </div>
     </Modal>
   );
@@ -463,7 +465,7 @@ function DeliveryLogModal({ endpoint, onClose }: {
             <p className="form-label">Subscribed events</p>
             {(endpoint.eventList as string[]).includes("*") ? (
               <div>
-                <span className="badge badge-info"><Zap /> All events</span>
+                <span className="badge badge-neutral"><Zap /> All events</span>
               </div>
             ) : (
               <div style={{ border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", maxHeight: 180, overflowY: "auto" }}>
@@ -499,9 +501,9 @@ function DeliveryLogModal({ endpoint, onClose }: {
                   Fires a signed <code>test.ping</code> payload to verify delivery.
                 </p>
               </div>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={sendingTest} onClick={() => void sendTest()}>
-                <Send /> {sendingTest ? "Sending…" : "Send ping"}
-              </button>
+              <PendingButton variant="secondary" size="sm" pending={sendingTest} pendingLabel={<><Send /> Sending…</>} onClick={() => void sendTest()}>
+                <Send /> Send ping
+              </PendingButton>
             </div>
             {testResult && (
               <p className={`alert ${testResult.ok ? "alert-success" : "alert-danger"}`} role={testResult.ok ? "status" : "alert"}>
@@ -584,7 +586,7 @@ function EndpointCard({ ep, onDelete, onToggle, onViewLog }: {
         aria-label={ep.enabled ? "Disable endpoint" : "Enable endpoint"}
         aria-pressed={!!ep.enabled}
       >
-        {ep.enabled ? <ToggleRight className="text-accent" /> : <ToggleLeft />}
+        {ep.enabled ? <ToggleRight className="text-strong" /> : <ToggleLeft />}
       </button>
 
       <div className="list-row-main stack-sm">
@@ -603,7 +605,7 @@ function EndpointCard({ ep, onDelete, onToggle, onViewLog }: {
           </a>
         </div>
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <span className={`badge ${(ep.eventList as string[]).includes("*") ? "badge-info" : "badge-neutral"}`}>
+          <span className="badge badge-neutral">
             {(ep.eventList as string[]).includes("*") ? "All events" : `${ep.eventList.length} event${ep.eventList.length !== 1 ? "s" : ""}`}
           </span>
           {ep.enabled ? (
@@ -662,7 +664,7 @@ function EventCatalogPanel() {
   ) as [EventCategory, EventDef[]][];
 
   return (
-    <div className="card card-flush" style={{ marginTop: 20 }}>
+    <div className="card card-flush" style={{ marginTop: "var(--space-6)" }}>
       <div className="panel-header" style={open ? undefined : { borderBlockEnd: "none" }}>
         <h2 className="panel-title">
           <Zap />
@@ -743,17 +745,16 @@ function WebhooksPage() {
   const failingCount = endpoints.filter((ep: WebhookEndpoint) => ep.failureCount > 3).length;
 
   return (
-    <div>
+    <Reveal variant="up">
       {showCreate && <CreateEndpointModal onClose={() => setShowCreate(false)} onCreated={handleCreated} />}
       {revealSecret && <SecretRevealModal secret={revealSecret.secret} endpointUrl={revealSecret.url} onClose={() => setRevealSecret(null)} />}
       {viewLogEp && <DeliveryLogModal endpoint={viewLogEp} onClose={() => setViewLogEp(null)} />}
 
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Integrations</p>
           <h1 className="page-title">Webhooks</h1>
           <p className="page-subtitle">
-            Receive signed HTTP POST payloads on platform events — Stripe/GitHub webhook format.
+            Kova sends signed HTTP POST events to your endpoints when something happens.
           </p>
         </div>
         <div className="page-header-actions">
@@ -762,58 +763,40 @@ function WebhooksPage() {
             className="btn btn-secondary btn-icon"
             onClick={() => void qc.invalidateQueries({ queryKey: webhookKeys.all })}
             disabled={loading}
+            aria-busy={loading || undefined}
             title="Refresh"
             aria-label="Refresh webhooks"
           >
-            <RotateCcw className={loading ? "spin" : ""} />
+            <RotateCcw />
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
-            <Plus /> New endpoint
-          </button>
+          {(loading || endpoints.length > 0) && (
+            <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
+              <Plus /> Add endpoint
+            </button>
+          )}
         </div>
       </header>
 
-      {endpoints.length > 0 && (
-        <div className="stat-grid">
-          {[
-            { label: "Total", value: endpoints.length, icon: Webhook, tone: "" },
-            { label: "Active", value: activeCount, icon: Check, tone: "tone-success" },
-            { label: "Failing", value: failingCount, icon: AlertTriangle, tone: failingCount > 0 ? "tone-danger" : "tone-neutral" },
-          ].map(s => (
-            <div key={s.label} className="card stat-card">
-              <span className={`icon-tile ${s.tone}`} aria-hidden="true"><s.icon strokeWidth={1.75} /></span>
-              <div>
-                <p className="stat-label">{s.label}</p>
-                <p className="stat-value">{s.value}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {error && (
-        <p className="alert alert-danger" role="alert" style={{ marginBottom: 16 }}>
+        <p className="alert alert-danger" role="alert" style={{ marginBottom: "var(--space-6)" }}>
           <AlertTriangle /> {error instanceof Error ? error.message : String(error)}
         </p>
       )}
 
       {loading ? (
         <div className="card card-flush">
-          <div className="skeleton-rows" role="status" aria-label="Loading webhook endpoints">
-            <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
-          </div>
+          <SkeletonList rows={4} label="Loading webhook endpoints" />
         </div>
       ) : endpoints.length === 0 ? (
         <div className="card card-flush">
           <div className="empty-state">
             <span className="empty-state-icon" aria-hidden="true"><Webhook /></span>
-            <p className="empty-state-title">No webhook endpoints yet</p>
+            <p className="empty-state-title">No webhooks yet</p>
             <p className="empty-state-body">
-              Webhook endpoints receive signed HTTP POST payloads whenever platform events occur.
-              Use them to sync your database, send Slack alerts, or trigger CI pipelines.
+              Add an endpoint and Kova will send it signed events.
             </p>
-            <button type="button" className="btn btn-secondary" onClick={() => setShowCreate(true)}>
-              <Plus /> Create first endpoint
+            <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
+              <Plus /> Add endpoint
             </button>
           </div>
         </div>
@@ -822,12 +805,17 @@ function WebhooksPage() {
           {endpoints.map(ep => (
             <EndpointCard key={ep.id} ep={ep} onDelete={handleDelete} onToggle={handleToggle} onViewLog={setViewLogEp} />
           ))}
+          <div className="panel-footer">
+            <span className="text-sm text-tertiary tabular">
+              {endpoints.length} {endpoints.length === 1 ? "endpoint" : "endpoints"} · {activeCount} active · {failingCount} failing
+            </span>
+          </div>
         </div>
       )}
 
       <EventCatalogPanel />
 
-      <section className="card card-flush" style={{ marginTop: 16 }} aria-labelledby="retry-policy-title">
+      <section className="card card-flush" style={{ marginTop: "var(--space-6)" }} aria-labelledby="retry-policy-title">
         <div className="panel-header">
           <h2 className="panel-title" id="retry-policy-title">Retry policy</h2>
         </div>
@@ -842,6 +830,6 @@ function WebhooksPage() {
         </ul>
         </div>
       </section>
-    </div>
+    </Reveal>
   );
 }

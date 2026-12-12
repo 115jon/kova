@@ -1,4 +1,5 @@
 import { ProviderIconBadge } from "@/components/BrandIcons";
+import { Reveal } from "@/lib/motion";
 import { SOCIAL_PROVIDERS } from "@/lib/providers";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle, ExternalLink, Globe, AlertTriangle } from "lucide-react";
@@ -9,16 +10,15 @@ export const Route = createFileRoute("/oauth-apps")({
 
 function OAuthAppsPage() {
   return (
-    <div>
+    <Reveal variant="up">
       <header className="page-header">
         <div className="page-header-main">
-          <p className="section-label">Integrations</p>
           <h1 className="page-title">OAuth apps</h1>
-          <p className="page-subtitle">Configured social login providers</p>
+          <p className="page-subtitle">Social sign-in providers your applications can offer, and whether each one is set up.</p>
         </div>
       </header>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))", gap: "var(--space-4)" }}>
         {SOCIAL_PROVIDERS.map(p => (
           <div key={p.id} className="card stack">
             <div className="row" style={{ gap: 12 }}>
@@ -43,7 +43,7 @@ function OAuthAppsPage() {
               <p className="text-overline">Scopes</p>
               <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
                 {p.scopes.map(s => (
-                  <span key={s} className="badge badge-info">{s}</span>
+                  <span key={s} className="badge badge-neutral">{s}</span>
                 ))}
               </div>
             </div>
@@ -71,7 +71,7 @@ function OAuthAppsPage() {
         ))}
       </div>
 
-      <div className="card" style={{ marginTop: 24 }}>
+      <div className="card" style={{ marginTop: "var(--space-6)" }}>
         <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
           <span className="icon-tile" aria-hidden="true"><Globe /></span>
           <div className="min-w-0">
@@ -84,6 +84,6 @@ function OAuthAppsPage() {
           </div>
         </div>
       </div>
-    </div>
+    </Reveal>
   );
 }

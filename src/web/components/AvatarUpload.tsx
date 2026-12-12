@@ -5,7 +5,7 @@
 import { Modal, ModalHeader } from "@/components/Modal";
 import { OrgAvatar } from "@/components/OrgAvatar";
 import { UserAvatar } from "@/components/UserAvatar";
-import { Camera, Check, Image as ImageIcon, Loader2, RotateCw } from "lucide-react";
+import { Camera, Check, Image as ImageIcon, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Area } from "react-easy-crop";
 import Cropper from "react-easy-crop";
@@ -118,7 +118,7 @@ function CropModal({
           style={{
             containerStyle: { background: "var(--color-surface-raised)" },
             cropAreaStyle: {
-              border: "2px solid var(--color-accent)",
+              border: "2px solid var(--color-hero-text)",
               boxShadow: "0 0 0 9999px var(--color-overlay)",
             },
           }}
@@ -141,7 +141,7 @@ function CropModal({
             step={0.01}
             value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
-            style={{ flex: 1, width: "auto", accentColor: "var(--color-accent-solid)", cursor: "pointer" }}
+            style={{ flex: 1, width: "auto", accentColor: "var(--color-btn-primary-bg)", cursor: "pointer" }}
           />
           <ImageIcon size={18} aria-hidden="true" style={{ color: "var(--color-text-secondary)" }} />
         </div>
@@ -289,6 +289,7 @@ export function AvatarUpload({
         className="avatar-upload"
         data-shape={type}
         data-uploading={uploading || undefined}
+        aria-busy={uploading || undefined}
         onClick={() => !uploading && inputRef.current?.click()}
         title="Change photo"
         aria-label="Change photo"
@@ -300,10 +301,8 @@ export function AvatarUpload({
         )}
 
         <span className="avatar-upload-overlay" aria-hidden="true">
-          {uploading
-            ? <Loader2 className="spin" size={Math.round(size * 0.35)} />
-            : <Camera className="avatar-upload-cam" size={Math.round(size * 0.35)} />
-          }
+          {/* While uploading, the overlay's CSS sweep is the progress cue; no icon. */}
+          {!uploading && <Camera className="avatar-upload-cam" size={Math.round(size * 0.35)} />}
         </span>
       </button>
 
