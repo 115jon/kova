@@ -62,7 +62,7 @@ The event names users and sessions, so it goes only where it belongs:
 - An app's endpoint (registered with `appId`: `POST /api/webhooks/endpoints` with `{ url, appId, events }`, admin only) receives the app's own sessions, when it subscribes to `session.revoked` or `*`.
 - A platform endpoint (no `appId`) receives every session, but only when it lists `session.revoked` by name. `*` does not cover it.
 
-Deliveries are signed like every Kova webhook: `X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, plus `X-Webhook-Event` and `X-Webhook-Delivery`.
+Deliveries are signed like every Kova webhook: `X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, plus `X-Webhook-Event` and `X-Webhook-Delivery`. The signed body always carries `id` (equal to `X-Webhook-Delivery`) and `timestamp` (ms when the event was created; retries resend the same bytes), so a receiver can reject replays: drop a delivery whose `timestamp` is outside its window, or whose `id` it has already seen.
 
 ```json
 {
