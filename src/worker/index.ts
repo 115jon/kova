@@ -57,6 +57,7 @@ import { webhooksRouter } from "./routes/webhooks";
 import { constantTimeEqual } from "./lib/stripe-webhook";
 import { TIMING_HEADER, instrumentEnv, logRoute, newTimings, serverTimingHeader, withTimings, type RequestTimings } from "./lib/timing";
 import { recordD1Usage } from "./lib/d1-usage";
+import { pruneRateLimitRows } from "./lib/rate-limit";
 
 // ── Durable Object export — required for Workers runtime to instantiate it ──
 export { AppCounter };
@@ -346,6 +347,12 @@ export async function runScheduledMaintenance(env: Pick<Env, "DB"> & Partial<Pic
       .run();
   } catch (error) {
     console.error("[kova-auth] app sign-out mark cleanup failed", error);
+  }
+  try {
+    // Better Auth no longer prunes its rate-limit rows (lib/rate-limit).
+    await pruneRateLimitRows(env.DB);
+  } catch (error) {
+    console.error("[kova-auth] rate-limit row cleanup failed", error);
   }
   try {
     const days = await recordD1Usage(env);

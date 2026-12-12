@@ -266,7 +266,15 @@ export const APPLICATION_CACHE_TTL_MS = 30_000;
 /** How long after a write this isolate stops storing app rows. */
 const APPLICATION_WRITE_WINDOW_MS = 5_000;
 const APPLICATION_CACHE_MAX_ENTRIES = 500;
-type ApplicationCache = { entries: Map<string, { app: Application; cachedUntil: number }>; writeUntil: number };
+/** How long an isolate remembers that a publishable key matched no app. */
+export const UNKNOWN_KEY_CACHE_TTL_MS = 10_000;
+/** Unknown keys are kept apart, so a flood of made-up keys cannot evict real apps. */
+const UNKNOWN_KEY_CACHE_MAX_ENTRIES = 1_000;
+type ApplicationCache = {
+  entries: Map<string, { app: Application; cachedUntil: number }>;
+  misses: Map<string, number>; // key -> cachedUntil
+  writeUntil: number;
+};
 const applicationCaches = new WeakMap<D1Database, ApplicationCache>();
 
 /**
@@ -275,8 +283,10 @@ const applicationCaches = new WeakMap<D1Database, ApplicationCache>();
  * scope). A change made in another isolate shows within
  * APPLICATION_CACHE_TTL_MS; writes through this module clear it at once and
  * stop it storing rows for APPLICATION_WRITE_WINDOW_MS, so a read racing the
- * write cannot cache the old row. Unknown keys are not cached. Admin pages
- * read the table directly.
+ * write cannot cache the old row. An unknown key is remembered for
+ * UNKNOWN_KEY_CACHE_TTL_MS, so a bad key cannot send every request to D1; an
+ * app created in another isolate can therefore take that long to resolve
+ * here. Admin pages read the table directly.
  */
 export async function getApplicationByPublishableKeyCached(
   db: D1Database,
@@ -286,8 +296,20 @@ export async function getApplicationByPublishableKeyCached(
   const cache = applicationCacheFor(db);
   const hit = cache.entries.get(publishableKey);
   if (hit && hit.cachedUntil > now) return hit.app;
+  const missUntil = cache.misses.get(publishableKey);
+  if (missUntil !== undefined && missUntil > now) return null;
   const app = await getApplicationByPublishableKey(db, publishableKey);
-  if (!app || Date.now() < cache.writeUntil) return app;
+  if (Date.now() < cache.writeUntil) return app;
+  if (!app) {
+    cache.misses.delete(publishableKey);
+    if (cache.misses.size >= UNKNOWN_KEY_CACHE_MAX_ENTRIES) {
+      const oldest = cache.misses.keys().next().value;
+      if (oldest !== undefined) cache.misses.delete(oldest);
+    }
+    cache.misses.set(publishableKey, now + UNKNOWN_KEY_CACHE_TTL_MS);
+    return null;
+  }
+  cache.misses.delete(publishableKey);
   cache.entries.delete(publishableKey);
   if (cache.entries.size >= APPLICATION_CACHE_MAX_ENTRIES) {
     const oldest = cache.entries.keys().next().value;
@@ -300,7 +322,7 @@ export async function getApplicationByPublishableKeyCached(
 function applicationCacheFor(db: D1Database): ApplicationCache {
   let cache = applicationCaches.get(db);
   if (!cache) {
-    cache = { entries: new Map(), writeUntil: 0 };
+    cache = { entries: new Map(), misses: new Map(), writeUntil: 0 };
     applicationCaches.set(db, cache);
   }
   return cache;
@@ -313,6 +335,7 @@ function applicationCacheFor(db: D1Database): ApplicationCache {
 export function forgetCachedApplications(db: D1Database): void {
   const cache = applicationCacheFor(db);
   cache.entries.clear();
+  cache.misses.clear();
   cache.writeUntil = Date.now() + APPLICATION_WRITE_WINDOW_MS;
 }
 

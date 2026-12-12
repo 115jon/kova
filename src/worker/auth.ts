@@ -32,6 +32,7 @@ import {
   type SignInMethod,
 } from "./lib/audit-context";
 import { inBackground } from "./lib/background";
+import { betterAuthRateLimitStorage } from "./lib/rate-limit";
 import { bearerToken } from "./lib/bearer-headers";
 import { kovaDeviceGrant, kovaDeviceRedemption } from "./lib/device-authorization";
 import { DEVICE_CODE_INTERVAL_SECONDS, DEVICE_CODE_TTL_SECONDS, generateDeviceCode } from "./lib/device-code";
@@ -204,49 +205,59 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
       const code = authFailureCode(ctx.context.returned);
       if (!code) return;
 
-      let userId: string | null = null;
+      const event = eventContext(ctx);
+      const record = async (userId: string | null) => {
+        if (!userId) return;
+        const user = await userSummary(userId);
+        await logAudit(env.DB, {
+          userId,
+          actor: userId,
+          actorName: user?.name ?? null,
+          actorEmail: user?.email ?? null,
+          action: isSignIn ? "user.signInFailed" : "twoFactor.challengeFailed",
+          ipAddress: event.ipAddress,
+          userAgent: event.userAgent,
+          appId: event.appId,
+          country: event.country,
+          city: event.city,
+          // Error code only: never the password, token, or code that was submitted.
+          metadata: { endpoint: path, code, client: event.client, geo: event.geo },
+        });
+      };
+
       if (isSignIn) {
-        userId = await signInTargetUserId(path, asRecord(ctx.body), asRecord(ctx.query));
-      } else {
-        userId = ctx.context.session?.user.id ?? null;
-        if (!userId) {
-          // Mid-sign-in: the pending user is behind the signed two_factor cookie.
-          const cookie = ctx.context.createAuthCookie("two_factor");
-          const key = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
-          if (key) {
-            const row = await env.DB
-              .prepare("SELECT value FROM verification WHERE identifier = ? LIMIT 1")
-              .bind(key)
-              .first<{ value: string }>();
-            userId = row?.value ?? null;
-          }
-        }
-        if (!userId) {
-          // Signed in already (enabling 2FA, or a session the middleware did
-          // not load): the session cookie, or the bearer token in its place.
-          const token = (await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret))
-            || (ctx.headers ? bearerToken(ctx.headers) : null);
-          if (token) userId = (await ctx.context.internalAdapter.findSession(token))?.session.userId ?? null;
+        // Off the response path: a failed sign-in answers without waiting on
+        // the target lookup and the audit write, for a known email and an
+        // unknown one alike.
+        const body = asRecord(ctx.body);
+        const query = asRecord(ctx.query);
+        await inBackground(signInTargetUserId(path, body, query).then(record), "sign-in failure audit");
+        return;
+      }
+
+      // A failed 2FA challenge: the user from the session, the pending two_factor
+      // cookie, or the session token.
+      let userId: string | null = ctx.context.session?.user.id ?? null;
+      if (!userId) {
+        // Mid-sign-in: the pending user is behind the signed two_factor cookie.
+        const cookie = ctx.context.createAuthCookie("two_factor");
+        const key = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+        if (key) {
+          const row = await env.DB
+            .prepare("SELECT value FROM verification WHERE identifier = ? LIMIT 1")
+            .bind(key)
+            .first<{ value: string }>();
+          userId = row?.value ?? null;
         }
       }
-      if (!userId) return;
-
-      const user = await userSummary(userId);
-      const event = eventContext(ctx);
-      await logAudit(env.DB, {
-        userId,
-        actor: userId,
-        actorName: user?.name ?? null,
-        actorEmail: user?.email ?? null,
-        action: isSignIn ? "user.signInFailed" : "twoFactor.challengeFailed",
-        ipAddress: event.ipAddress,
-        userAgent: event.userAgent,
-        appId: event.appId,
-        country: event.country,
-        city: event.city,
-        // Error code only: never the password, token, or code that was submitted.
-        metadata: { endpoint: path, code, client: event.client, geo: event.geo },
-      });
+      if (!userId) {
+        // Signed in already (enabling 2FA, or a session the middleware did
+        // not load): the session cookie, or the bearer token in its place.
+        const token = (await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret))
+          || (ctx.headers ? bearerToken(ctx.headers) : null);
+        if (token) userId = (await ctx.context.internalAdapter.findSession(token))?.session.userId ?? null;
+      }
+      await record(userId);
     } catch {
       // Auditing must never change the outcome of an auth request.
     }
@@ -388,8 +399,9 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
 
         // ── Rate limiting ─────────────────────────────────────────
         // Counters live in D1 (`rateLimit` table): Better Auth 1.7 needs an
-        // atomic increment, which KV cannot do. Costs a D1 read + write per
-        // accepted request.
+        // atomic increment, which KV cannot do. One upsert per request
+        // (lib/rate-limit betterAuthRateLimitStorage), not Better Auth's
+        // read-then-write.
         // Global ceiling is high (200/min) since the admin dashboard makes
         // multiple requests per page (get-session, list-users, list-sessions).
         // Tight limits only on credential endpoints that need brute-force protection.
@@ -397,7 +409,7 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
           enabled: true,
           window: 60,   // 60-second sliding window
           max: 200,     // global ceiling — plenty for normal admin dashboard use
-          storage: "database",
+          customStorage: betterAuthRateLimitStorage(env.DB),
           customRules: {
             "/sign-in/email": { window: 60, max: 5 },          // brute-force protection
             "/sign-in/magic-link": { window: 60, max: 3 },      // magic link send throttle
