@@ -25,8 +25,9 @@ Answer, `200`, `Cache-Control: no-store`:
 | 403 | `origin_not_allowed` | A browser `Origin` the app does not list. Server-to-server calls send no Origin. |
 | 403 | `Application suspended` | The app is suspended. |
 | 404 | `Application not found` | Unknown publishable key. |
+| 429 | `rate_limited` | More than 30 exchanges for one session in a minute. Wait `Retry-After` seconds. |
 
-Every exchange reads the session from D1, so a revoked or expired session fails at the next exchange. Exchange again shortly before `expires_at`, for example when fewer than 60 s are left.
+Every exchange reads the session from D1, so a revoked or expired session fails at the next exchange. An exchange also extends the session's expiry the way get-session does, so an app that only exchanges stays signed in. Exchange again shortly before `expires_at`, for example when fewer than 60 s are left.
 
 ## Claims
 
@@ -56,7 +57,12 @@ Cache the JWKS (an hour is fine) and look keys up by `kid`. On an unknown `kid`,
 
 ## Revocation: `session.revoked`
 
-Kova delivers to every enabled webhook endpoint subscribed to `session.revoked` (or `*`), signed like every Kova webhook: `X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, plus `X-Webhook-Event` and `X-Webhook-Delivery`.
+The event names users and sessions, so it goes only where it belongs:
+
+- An app's endpoint (registered with `appId`: `POST /api/webhooks/endpoints` with `{ url, appId, events }`, admin only) receives the app's own sessions, when it subscribes to `session.revoked` or `*`.
+- A platform endpoint (no `appId`) receives every session, but only when it lists `session.revoked` by name. `*` does not cover it.
+
+Deliveries are signed like every Kova webhook: `X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, plus `X-Webhook-Event` and `X-Webhook-Delivery`.
 
 ```json
 {
@@ -64,14 +70,13 @@ Kova delivers to every enabled webhook endpoint subscribed to `session.revoked` 
   "event": "session.revoked",
   "timestamp": 1797003917371,
   "data": {
-    "userId": "user_…",
     "reason": "signed_out",
-    "sessions": [{ "sid": "sess_…", "appId": "app_…" }]
+    "sessions": [{ "sid": "sess_…", "userId": "user_…", "appId": "app_…" }]
   }
 }
 ```
 
-- One event per user per revocation. `sessions` lists every row that ended. `appId` is `null` for a Kova (platform) session; keep the entries whose `appId` is yours.
+- `sessions` lists the rows that ended, possibly for several users. Ends within about 50 ms of each other (a bulk revoke) arrive as one delivery per reason, in chunks of at most 500 sessions. `appId` is `null` for a Kova (platform) session.
 - `reason` is `signed_out`, `revoked`, `replaced`, `banned`, `locked` or `unknown`. Expired sessions send nothing, since their JWTs have expired too.
 - Sources: app sign-out, Better Auth sign-out and revoke endpoints, the user's session pages and "This wasn't me", admin revoke, ban and lock.
 - Deny-list each `sid` for at least 300 s (one JWT lifetime) after the event.

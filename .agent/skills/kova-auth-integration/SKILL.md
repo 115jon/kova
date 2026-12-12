@@ -317,7 +317,7 @@ Authorization: Bearer {app session token}
 - Check `iss` = `{AUTH_URL}/api/auth`, `aud` contains your app id or publishable key, `token_use` = `"app_access"`, plus `exp`/`nbf`.
 - Claims: `sub` (user id), `sid` (session id), `client_id`, `name`, `picture`, `username`, `email`, `email_verified`, `iat`, `nbf`, `exp`, `jti`.
 - A 401 from the exchange means the session is gone: sign in again.
-- Subscribe to the `session.revoked` webhook and deny-list each `sid` for 300 s. Deny every `sub` named by `user.deleted`.
+- Register a webhook endpoint for the app (`appId` set) subscribed to `session.revoked`, and deny-list each `sid` for 300 s. Deny every `sub` named by `user.deleted`.
 
 ## Authorization Design
 
@@ -465,7 +465,7 @@ const event = JSON.parse(rawBody) as { event: string; data: { userId?: string; i
 
 Always verify the raw request body before parsing. Make webhook handlers idempotent and tolerate duplicate delivery. Webhooks update local projections; they do not replace request-time authorization.
 
-Session events: `session.revoked` carries `{ userId, reason, sessions: [{ sid, appId }] }` whenever sessions end other than by expiry (sign-out, revoke, ban, lock). `appId` is `null` for Kova's own sessions. `user.deleted` carries `{ userId }`. Apps that verify app access tokens locally use these to deny-list `sid`s.
+Session events: `session.revoked` carries `{ reason, sessions: [{ sid, userId, appId }] }` whenever sessions end other than by expiry (sign-out, revoke, ban, lock). An endpoint registered with an `appId` receives only that app's sessions; a platform endpoint receives them only when it lists `session.revoked` by name. `user.deleted` carries `{ userId }`. Apps that verify app access tokens locally use these to deny-list `sid`s.
 
 ## Security Rules
 
