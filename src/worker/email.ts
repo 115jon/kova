@@ -11,25 +11,29 @@ export const DEFAULT_EMAIL_FROM = "Kova <noreply@115jon.com>";
 
 /** The K mark as a PNG (Gmail and Outlook drop SVG). Served from public/email. */
 const LOGO_URL = "https://auth.115jon.com/email/kova-mark.png";
+/** The mark plus wordmark, ink and chalk, 2x for a 28px-tall display. */
+const LOCKUP_URL = "https://auth.115jon.com/email/kova-lockup.png";
+const LOCKUP_DARK_URL = "https://auth.115jon.com/email/kova-lockup-dark.png";
 const SITE_LABEL = "auth.115jon.com";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
-// The dashboard's "clear ink" palette. Everything is inlined because many
-// clients ignore <style>; the <style> block only adds dark mode where it is
+// The Flint palette from the dashboard: warm paper page, cream card, flint ink,
+// one teal for the identity action. Everything is inlined because many clients
+// ignore <style>; the <style> block only adds the dark twin where it is
 // honoured (Apple Mail, iOS, some Outlook). Font stacks use single quotes so
 // they cannot close the style="" attribute they sit in.
 const T = {
-  page: "#f4f5f5",
-  card: "#ffffff",
-  border: "#e3e5e5",
-  ink: "#131515",
-  body: "#494d4d",
-  muted: "#6b7070",
-  faint: "#8a9090",
-  accent: "#0283a7",
+  page: "#fdfcf9",
+  card: "#f5f2ec",
+  paper: "#ffffff",
+  rule: "#e6e1d6",
+  ink: "#15191c",
+  body: "#57534b",
+  muted: "#6a655b",
+  accent: "#026f8e",
   accentText: "#026f8e",
-  codeBg: "#f0f4f5",
-  sans: "'Figtree',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
+  onAccent: "#ffffff",
+  sans: "'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
   mono: "'IBM Plex Mono','SF Mono',Menlo,Consolas,monospace",
 };
 
@@ -82,24 +86,32 @@ function emailShell(preheader: string, body: string, brand: EmailBrand = KOVA_BR
     ? "You got this email because someone used this address on Kova."
     : `You got this email because this address has an account on ${brandName}, which uses Kova for sign-in.`;
   return `<!DOCTYPE html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="supported-color-schemes" content="light dark">
 <title>${brandName}</title>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
 <style>
   @media (prefers-color-scheme: dark) {
-    .k-page { background:#0f1111 !important; }
-    .k-card { background:#181a1a !important; border-color:#2a2d2d !important; }
-    .k-ink { color:#f2f3f3 !important; }
-    .k-body { color:#b8bdbd !important; }
-    .k-muted { color:#8a9090 !important; }
-    .k-code { background:#202424 !important; color:#f2f3f3 !important; }
-    .k-link { color:#4fb8d6 !important; }
-    .k-rule { border-color:#2a2d2d !important; }
+    .k-page { background:#101316 !important; }
+    .k-card { background:#1c2125 !important; }
+    .k-ink { color:#eee9e0 !important; }
+    .k-body { color:#bdb7ab !important; }
+    .k-muted { color:#969084 !important; }
+    .k-code { background:#252a2e !important; color:#eee9e0 !important; }
+    .k-link { color:#56bfdc !important; }
+    .k-rule { border-color:#2d3338 !important; }
+    .k-btn { background:#1fa6cc !important; }
+    .k-btn-label { color:#15191c !important; }
+    .k-logo-light { display:none !important; }
+    .k-logo-dark { display:block !important; max-height:none !important; overflow:visible !important; }
+  }
+  @media (max-width:520px) {
+    .k-pad { padding:32px 24px 28px !important; }
   }
 </style>
 </head>
@@ -108,16 +120,20 @@ function emailShell(preheader: string, body: string, brand: EmailBrand = KOVA_BR
 <table role="presentation" class="k-page" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:${T.page};">
   <tr><td align="center" style="padding:40px 16px 48px;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:480px;">
-      <tr><td style="padding:0 4px 20px;">
+      <tr><td align="left" style="padding:0 8px 24px;">
+        ${brand === KOVA_BRAND ? `
+        <img class="k-logo-light" src="${LOCKUP_URL}" width="104" height="28" alt="Kova" style="display:block;border:0;width:104px;height:28px;font-family:${T.sans};font-size:20px;font-weight:600;color:${T.ink};">
+        <img class="k-logo-dark" src="${LOCKUP_DARK_URL}" width="104" height="28" alt="Kova" style="display:none;max-height:0;overflow:hidden;mso-hide:all;border:0;width:104px;height:28px;">` : `
         <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
-          <td style="vertical-align:middle;"><img src="${logo}" width="32" height="32" alt="" style="display:block;border:0;width:32px;height:32px;"></td>
-          <td class="k-ink" style="vertical-align:middle;padding-left:10px;font-family:${T.sans};font-size:19px;font-weight:700;letter-spacing:-0.01em;color:${T.ink};">${brandName}</td>
-        </tr></table>
+          <td style="vertical-align:middle;"><img src="${logo}" width="32" height="32" alt="" style="display:block;border:0;width:32px;height:32px;border-radius:8px;"></td>
+          <td class="k-ink" style="vertical-align:middle;padding-left:10px;font-family:${T.sans};font-size:19px;font-weight:600;letter-spacing:-0.02em;color:${T.ink};">${brandName}</td>
+        </tr></table>`}
       </td></tr>
-      <tr><td class="k-card" style="background:${T.card};border:1px solid ${T.border};border-radius:14px;padding:36px 36px 32px;">
+      <tr><td class="k-card k-pad" style="background:${T.card};border-radius:24px;padding:40px 40px 36px;">
         ${body}
       </td></tr>
-      <tr><td class="k-muted" style="padding:24px 8px 0;font-family:${T.sans};font-size:12px;line-height:1.6;color:${T.faint};text-align:center;">
+      <tr><td class="k-muted" style="padding:24px 8px 0;font-family:${T.sans};font-size:12px;line-height:1.6;color:${T.muted};text-align:left;">
+        <img src="${LOGO_URL}" width="16" height="16" alt="" style="display:block;border:0;width:16px;height:16px;margin:0 0 10px;">
         Sent by Kova, the sign-in service at <a class="k-link" href="https://${SITE_LABEL}" style="color:${T.muted};text-decoration:underline;">${SITE_LABEL}</a>.<br>
         ${footer}
       </td></tr>
@@ -131,34 +147,45 @@ function emailShell(preheader: string, body: string, brand: EmailBrand = KOVA_BR
 // ── Building blocks ───────────────────────────────────────────────────────────
 
 function heading(text: string): string {
-  return `<h1 class="k-ink" style="margin:0 0 12px;font-family:${T.sans};font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.02em;color:${T.ink};">${text}</h1>`;
+  return `<h1 class="k-ink" style="margin:0 0 12px;font-family:${T.sans};font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-0.035em;color:${T.ink};">${text}</h1>`;
 }
 
 function paragraph(html: string): string {
-  return `<p class="k-body" style="margin:0 0 24px;font-family:${T.sans};font-size:16px;line-height:1.6;color:${T.body};">${html}</p>`;
+  return `<p class="k-body" style="margin:0 0 28px;font-family:${T.sans};font-size:16px;line-height:1.6;letter-spacing:-0.005em;color:${T.body};">${html}</p>`;
 }
 
 function strong(text: string): string {
   return `<strong class="k-ink" style="font-weight:600;color:${T.ink};">${text}</strong>`;
 }
 
+/**
+ * A pill in the brand accent. Outlook for Windows ignores border-radius, so it
+ * gets a VML rounded rectangle (fixed width, estimated from the label); every
+ * other client gets the padded link. Only Kova's own teal gets the dark-mode
+ * swap; an app's accent stays as the app set it.
+ */
 function ctaButton(href: string, label: string, accent: string = T.accent): string {
-  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 28px;"><tr>
-    <td align="center" bgcolor="${accent}" style="border-radius:10px;background:${accent};">
-      <a href="${href}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${T.sans};font-size:16px;font-weight:600;line-height:1;color:#ffffff;text-decoration:none;border-radius:10px;">${label}</a>
-    </td>
+  const width = Math.max(180, Math.round(label.length * 9 + 64));
+  const kova = accent === T.accent;
+  const labelColor = kova ? T.onAccent : "#ffffff";
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;"><tr>
+    <!--[if mso]><td align="center"><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="height:48px;v-text-anchor:middle;width:${width}px;" arcsize="50%" stroke="f" fillcolor="${accent}"><w:anchorlock/><center style="font-family:Arial,sans-serif;font-size:16px;font-weight:600;color:${labelColor};">${label}</center></v:roundrect></td><![endif]-->
+    <!--[if !mso]><!--><td align="center"${kova ? ' class="k-btn"' : ""} bgcolor="${accent}" style="border-radius:999px;background:${accent};">
+      <a${kova ? ' class="k-btn-label"' : ""} href="${href}" target="_blank" style="mso-hide:all;display:inline-block;padding:16px 32px;font-family:${T.sans};font-size:16px;font-weight:600;line-height:16px;letter-spacing:-0.01em;color:${labelColor};text-decoration:none;border-radius:999px;">${label}</a>
+    </td><!--<![endif]-->
   </tr></table>`;
 }
 
 /** The link spelled out, for clients that block buttons. */
 function fallbackLink(href: string): string {
-  return `<p class="k-muted" style="margin:0 0 4px;font-family:${T.sans};font-size:13px;line-height:1.5;color:${T.muted};">Button not working? Paste this link into your browser:</p>
-  <p style="margin:0 0 24px;font-family:${T.sans};font-size:13px;line-height:1.5;word-break:break-all;"><a class="k-link" href="${href}" style="color:${T.accentText};text-decoration:underline;">${href}</a></p>`;
+  return `<p class="k-muted" style="margin:0 0 4px;font-family:${T.sans};font-size:13px;line-height:1.5;color:${T.muted};">Or paste this link into your browser:</p>
+  <p style="margin:0 0 28px;font-family:${T.sans};font-size:13px;line-height:1.5;word-break:break-all;"><a class="k-link" href="${href}" style="color:${T.accentText};text-decoration:underline;">${href}</a></p>`;
 }
 
 function note(text: string): string {
-  return `<p class="k-muted k-rule" style="margin:0;padding-top:20px;border-top:1px solid ${T.border};font-family:${T.sans};font-size:13px;line-height:1.6;color:${T.muted};">${text}</p>`;
+  return `<p class="k-muted k-rule" style="margin:0;padding-top:24px;border-top:1px solid ${T.rule};font-family:${T.sans};font-size:13px;line-height:1.6;color:${T.muted};">${text}</p>`;
 }
+
 
 // ── SendEmail ─────────────────────────────────────────────────────────────────
 
@@ -238,7 +265,7 @@ export function verificationEmail(url: string) {
     subject: "Verify your email for Kova",
     html: emailShell("Confirm this address to finish setting up your account.", `
       ${heading("Verify your email")}
-      ${paragraph(`Confirm this is your address to finish setting up your Kova account. The link works for ${strong("1 hour")}.`)}
+      ${paragraph(`Confirm this address to finish setting up your Kova account. The link works for ${strong("1 hour")}.`)}
       ${ctaButton(url, "Verify email")}
       ${fallbackLink(url)}
       ${note("Didn&#39;t create an account? You can ignore this email.")}
@@ -251,10 +278,10 @@ export function resetPasswordEmail(url: string) {
     subject: "Reset your Kova password",
     html: emailShell("Choose a new password. The link works for 1 hour.", `
       ${heading("Reset your password")}
-      ${paragraph(`Someone asked to reset the password for this account. Choose a new one below. The link works for ${strong("1 hour")}.`)}
+      ${paragraph(`Someone asked to reset the password for this account. Choose a new one with the button below. The link works for ${strong("1 hour")}.`)}
       ${ctaButton(url, "Choose a new password")}
       ${fallbackLink(url)}
-      ${note("Didn&#39;t ask for this? Ignore this email. Your password stays the same.")}
+      ${note("Didn&#39;t ask for this? Ignore this email and your password stays the same.")}
     `),
   };
 }
@@ -267,9 +294,9 @@ export function twoFactorOtpEmail(otp: string) {
       ${heading("Your sign-in code")}
       ${paragraph(`Enter this code to finish signing in. It works for ${strong("3 minutes")} and only once.`)}
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 28px;"><tr>
-        <td class="k-code" align="center" style="background:${T.codeBg};border-radius:10px;padding:20px 12px;font-family:${T.mono};font-size:34px;font-weight:500;letter-spacing:0.18em;color:${T.ink};">${code}</td>
+        <td class="k-code" align="center" bgcolor="${T.paper}" style="background:${T.paper};border-radius:12px;padding:20px 12px;font-family:${T.mono};font-size:32px;line-height:1.2;font-weight:500;color:${T.ink};"><span style="letter-spacing:0.32em;margin-right:-0.32em;">${code}</span></td>
       </tr></table>
-      ${note("Didn&#39;t try to sign in? Someone may know your password. Change it now.")}
+      ${note("Didn&#39;t try to sign in? Someone may have your password. Change it now.")}
     `),
   };
 }

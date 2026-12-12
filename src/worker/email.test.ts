@@ -78,6 +78,25 @@ describe("templates", () => {
     }
   });
 
+  it("carry both lockup images", () => {
+    for (const { html } of all) {
+      expect(html).toContain("https://auth.115jon.com/email/kova-lockup.png");
+      expect(html).toContain("https://auth.115jon.com/email/kova-lockup-dark.png");
+    }
+  });
+
+  it("build the button for Outlook and hide the plain link from it", () => {
+    for (const { html } of [verificationEmail(url), resetPasswordEmail(url), magicLinkEmail(url)]) {
+      expect(html).toMatch(/<a class="k-btn-label"[^>]*mso-hide:all/);
+      const roundrect = html.slice(html.indexOf("<v:roundrect"), html.indexOf("</v:roundrect>"));
+      expect(roundrect).toContain(`href="${url}"`);
+    }
+  });
+
+  it("keep the code in the one-time code email", () => {
+    expect(twoFactorOtpEmail("482913").html).toContain("482913");
+  });
+
   it("brand the subject as Kova and put the code first", () => {
     expect(all.map((m) => m.subject)).toEqual([
       "Verify your email for Kova",
