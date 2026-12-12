@@ -177,6 +177,9 @@ export function instrumentEnv(env: Env): Env {
   return result;
 }
 
+/** Request header that unlocks Server-Timing; its value must equal the TIMING_SECRET secret. */
+export const TIMING_HEADER = "X-Kova-Timing";
+
 const ms = (value: number) => value.toFixed(1);
 
 /** The Server-Timing header value: d1, kv, do (when used) and total. */

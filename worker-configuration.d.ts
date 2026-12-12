@@ -67,6 +67,8 @@ interface Env {
   // ── Observability (lib/timing, lib/d1-usage) ─────────────────
   /** Share of requests that log a route line, 0-1 (default 0.01). 5xx and slow requests always log. */
   ROUTE_LOG_SAMPLE_RATE?: string;
+  /** Server-Timing is sent only to requests whose X-Kova-Timing header equals this. Unset: never. */
+  TIMING_SECRET?: string;
   /** Daily D1 usage history: API token with Account Analytics read, plus the account and database ids. All three or none. */
   CF_ANALYTICS_TOKEN?: string;
   CF_ACCOUNT_ID?: string;

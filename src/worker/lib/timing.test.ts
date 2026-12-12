@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker } from "../index";
+import { createHarness, TEST_AUTH_URL } from "../test-support/auth-harness";
 import { migratedD1, memoryKV } from "../test-support/d1";
 import { recordD1Usage } from "./d1-usage";
 import { instrumentEnv, logRoute, newTimings, routeOf, serverTimingHeader, withTimings } from "./timing";
@@ -55,16 +56,36 @@ describe("Server-Timing", () => {
     expect(serverTimingHeader(timings, 20)).toBe('d1;dur=12.3;desc="2 q, 5 read, 1 written", total;dur=20.0');
   });
 
-  it("is added to API and page responses, not to dashboard assets", async () => {
+  it("goes only to callers that send the timing secret, and never on dashboard assets", async () => {
     const { env } = testEnv();
+    const secretEnv = { ...env, TIMING_SECRET: "timing-secret" } as Env;
     const worker = createWorker(async () => new Response("page"), async () => new Response("api"), async () => new Response("asset"));
     const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
-    const api = await worker.fetch(new Request("https://auth.lvh.me/api/auth/get-session"), env, ctx);
-    const page = await worker.fetch(new Request("https://auth.lvh.me/settings"), env, ctx);
-    const asset = await worker.fetch(new Request("https://auth.lvh.me/assets/app.js"), env, ctx);
-    expect(api.headers.get("server-timing")).toMatch(/total;dur=/);
-    expect(page.headers.get("server-timing")).toMatch(/total;dur=/);
-    expect(asset.headers.get("server-timing")).toBeNull();
+    const get = (path: string, e: Env, header?: string) =>
+      worker.fetch(new Request(`https://auth.lvh.me${path}`, { headers: header ? { "x-kova-timing": header } : {} }), e, ctx);
+
+    expect((await get("/api/auth/get-session", secretEnv)).headers.get("server-timing")).toBeNull();
+    expect((await get("/api/auth/get-session", secretEnv, "wrong-secret!")).headers.get("server-timing")).toBeNull();
+    expect((await get("/api/auth/get-session", env, "")).headers.get("server-timing")).toBeNull(); // no secret set: never
+    expect((await get("/api/auth/get-session", secretEnv, "timing-secret")).headers.get("server-timing")).toMatch(/total;dur=/);
+    expect((await get("/settings", secretEnv, "timing-secret")).headers.get("server-timing")).toMatch(/total;dur=/);
+    expect((await get("/assets/app.js", secretEnv, "timing-secret")).headers.get("server-timing")).toBeNull();
+  });
+
+  it("does not tell an anonymous caller whether an email has an account", async () => {
+    const h = createHarness({ env: { TIMING_SECRET: "timing-secret" } });
+    h.createUser({ email: "ada@example.com" });
+    const signIn = (email: string) =>
+      h.fetch("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { origin: TEST_AUTH_URL, "content-type": "application/json" },
+        body: JSON.stringify({ email, password: "not-the-password" }),
+      });
+    const existing = await signIn("ada@example.com");
+    const missing = await signIn("nobody@example.com");
+    expect(existing.status).toBe(missing.status);
+    expect(existing.headers.get("server-timing")).toBeNull();
+    expect(missing.headers.get("server-timing")).toBeNull();
   });
 });
 

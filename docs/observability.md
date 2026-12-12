@@ -2,7 +2,7 @@
 
 ## Server-Timing
 
-Every API and page response (not static dashboard assets) carries a `Server-Timing` header:
+An API or page response (never a static dashboard asset) carries a `Server-Timing` header only when the request sends `X-Kova-Timing` equal to the `TIMING_SECRET` secret; with the secret unset, no response does. Public callers never get it: query and row counts differ between an existing and a missing account, so the breakdown would reveal which emails and usernames exist.
 
 ```
 Server-Timing: d1;dur=8.4;desc="2 q, 3 read, 0 written", kv;dur=1.2;desc="1 op", total;dur=11.9

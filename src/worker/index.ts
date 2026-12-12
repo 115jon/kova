@@ -54,7 +54,8 @@ import { securityRouter } from "./routes/security";
 import { userRouter } from "./routes/user";
 import { deviceChallengesRouter } from "./routes/device-challenges";
 import { webhooksRouter } from "./routes/webhooks";
-import { instrumentEnv, logRoute, newTimings, serverTimingHeader, withTimings, type RequestTimings } from "./lib/timing";
+import { constantTimeEqual } from "./lib/stripe-webhook";
+import { TIMING_HEADER, instrumentEnv, logRoute, newTimings, serverTimingHeader, withTimings, type RequestTimings } from "./lib/timing";
 import { recordD1Usage } from "./lib/d1-usage";
 
 // ── Durable Object export — required for Workers runtime to instantiate it ──
@@ -272,7 +273,7 @@ export function createWorker(
         // Lets Better Auth hooks hand work to ctx.waitUntil (lib/background).
         ? scopeSessionCookies(request, env).then((next) => withExecutionContext(ctx, () => apiFetch(next, env, ctx)))
         : Promise.resolve(startFetch(request, env, ctx)).then(withoutFraming))
-        .then((response) => withServerTiming(request, response, timings, env.ROUTE_LOG_SAMPLE_RATE));
+        .then((response) => withServerTiming(request, response, timings, env));
     },
     queue: handleQueueBatch,
     scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -282,11 +283,20 @@ export function createWorker(
 }
 
 /**
- * Adds Server-Timing (d1, kv, do, total) and logs the route line when sampled.
+ * Logs the route line when sampled, and adds Server-Timing (d1, kv, do,
+ * total) only for a caller that proves it is internal. Public responses never
+ * get it: query and row counts differ between an existing and a missing
+ * account, so the breakdown would let anyone probe for emails or usernames.
  * A WebSocket upgrade passes through untouched.
  */
-export function withServerTiming(request: Request, response: Response, timings: RequestTimings, sampleRate: string | undefined): Response {
-  logRoute(request, response.status, timings, sampleRate);
+export function withServerTiming(
+  request: Request,
+  response: Response,
+  timings: RequestTimings,
+  env: Partial<Pick<Env, "ROUTE_LOG_SAMPLE_RATE" | "TIMING_SECRET">>,
+): Response {
+  logRoute(request, response.status, timings, env.ROUTE_LOG_SAMPLE_RATE);
+  if (!timingRequested(request, env.TIMING_SECRET)) return response;
   if (response.status === 101 || (response as Response & { webSocket?: unknown }).webSocket) return response;
   const value = serverTimingHeader(timings);
   try {
@@ -298,6 +308,12 @@ export function withServerTiming(request: Request, response: Response, timings: 
     headers.append("Server-Timing", value);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
+}
+
+/** True when the request carries `X-Kova-Timing` equal to TIMING_SECRET (unset: never). */
+function timingRequested(request: Request, secret: string | undefined): boolean {
+  const given = request.headers.get(TIMING_HEADER);
+  return !!secret && !!given && constantTimeEqual(given, secret);
 }
 
 /**
