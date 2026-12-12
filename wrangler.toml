@@ -20,11 +20,13 @@ compatibility_flags = ["nodejs_compat"]
 
 # ── Static Assets ─────────────────────────────────────────────────────────────
 # The Cloudflare Vite plugin writes the generated client directory into the
-# deployment config. Keep the binding and worker-first routing here because the
-# hosted-auth subsystem shares the deployment with the Start server.
+# deployment config. Everything runs the Worker first (pages, API, hosted-auth
+# hosts) except the static file trees below, which the asset layer serves on
+# every host before the Worker. The Worker added nothing to those responses:
+# it handed them to ASSETS unchanged, and public/_headers still applies.
 [assets]
 binding = "ASSETS"
-run_worker_first = true
+run_worker_first = ["/*", "!/assets/*", "!/email/*", "!/favicon.svg"]
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 # AUTH_URL (secret) is https://auth.115jon.com, the only Kova host. Slug hosts
