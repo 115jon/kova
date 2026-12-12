@@ -1,6 +1,5 @@
--- Migration: Add missing 'verified' column to twoFactor table
--- Better Auth's twoFactor plugin stores whether TOTP setup has been
--- confirmed by the user (i.e. they successfully scanned and verified
--- the QR code at least once).
-
-ALTER TABLE `twoFactor` ADD COLUMN `verified` INTEGER DEFAULT 0;
+-- Formerly added twoFactor.verified. 0003_add_two_factor.sql creates that
+-- column, and SQLite has no ADD COLUMN IF NOT EXISTS, so the ALTER failed on a
+-- fresh database. Databases that already applied this keep the column; the
+-- file stays so the migration sequence is unchanged.
+SELECT 1;
