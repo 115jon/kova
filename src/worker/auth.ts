@@ -3,6 +3,8 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { withCloudflare } from "better-auth-cloudflare";
 import { forgetCachedSessions } from "./lib/session-read";
+import { noteUserBeingDeleted, userDeleted, userProfileChanged } from "./lib/user-events";
+import { notifySessionsEnded } from "./lib/session-events";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { admin, bearer, genericOAuth, jwt, magicLink, multiSession, organization, twoFactor, username } from "better-auth/plugins";
@@ -539,6 +541,24 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 }
               },
             },
+            update: {
+              // Drops cached session reads (lib/session-read) and sends apps
+              // the user.updated snapshot (lib/user-events).
+              after: async (user: { id: string }) => {
+                await userProfileChanged(env.DB, user.id);
+              },
+            },
+            delete: {
+              // Apps drop the user's data and deny-list its app JWTs
+              // (lib/app-jwt); the session rows go through session.delete.
+              // Only the user's apps hear of it (lib/user-events).
+              before: async (user: { id: string }) => {
+                await noteUserBeingDeleted(env.DB, user.id);
+              },
+              after: async (user: { id: string }) => {
+                await userDeleted(env.DB, user.id);
+              },
+            },
           },
           session: {
             create: {
@@ -697,8 +717,15 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 // cleanup in get-session, multi-session replacement, 2FA, revoke-*,
                 // admin). Only a real sign-out is `user.signOut`; the rest are
                 // `session.ended` with the endpoint that did it.
-                if (session.token) forgetCachedSessions(env.DB, { token: session.token });
                 const end = classifySessionEnd(context?.path, sessionExpiryMs(session.expiresAt));
+                const stashedAppId = deletedSessionContext.get(session)?.appId ?? null;
+                // Apps deny-list the session's JWTs (lib/session-events). An
+                // expired row's JWTs have long expired too.
+                if (end.reason === "expired") {
+                  if (session.token) forgetCachedSessions(env.DB, { token: session.token });
+                } else {
+                  await notifySessionsEnded(env.DB, [{ id: session.id, userId: session.userId, appId: session.app_id ?? stashedAppId, token: session.token }], end.reason);
+                }
                 const event = eventContext(context);
                 const stashed = deletedSessionContext.get(session);
                 const appId = session.app_id ?? stashed?.appId ?? null;

@@ -60,7 +60,7 @@ webhooksRouter.post("/endpoints", async (c) => {
     return Response.json({ error: "Admin access required" }, { status: 403 });
   }
 
-  let body: { url?: string; events?: unknown; orgId?: string };
+  let body: { url?: string; events?: unknown; orgId?: string; appId?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -88,9 +88,18 @@ webhooksRouter.post("/endpoints", async (c) => {
       ? (body.events as AuditAction[])
       : (["*"] as ["*"]);
 
+  // appId makes it the app's endpoint: it gets that app's session.revoked.
+  if (body.appId !== undefined) {
+    const app = typeof body.appId === "string"
+      ? await env.DB.prepare("SELECT id FROM application WHERE id = ? LIMIT 1").bind(body.appId).first()
+      : null;
+    if (!app) return Response.json({ error: "Unknown 'appId'" }, { status: 400 });
+  }
+
   const { endpoint, rawSecret } = await createWebhookEndpoint(env.DB, {
     userId: session.user.id,
     orgId: body.orgId ?? null,
+    appId: body.appId ?? null,
     url: body.url,
     events,
   });

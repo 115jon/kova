@@ -303,6 +303,22 @@ const response = await fetch("/api/projects", {
 
 Prefer a bearer header for cross-origin web APIs, desktop, mobile, and WebSocket admission. Do not put tokens in query strings except for a tightly scoped, short-lived compatibility flow; query strings leak through logs, history, analytics, and referrers.
 
+### App access tokens (verify locally)
+
+A backend that checks every request can skip the get-session round trip. Trade the app session token for a 5-minute RS256 JWT and verify it against Kova's JWKS. The full contract is in `docs/app-jwt.md`.
+
+```http
+POST {AUTH_URL}/api/pub/apps/{publishableKey}/token
+Authorization: Bearer {app session token}
+→ 200 { "token", "token_type": "Bearer", "expires_in": 300, "expires_at" }
+```
+
+- JWKS: `{AUTH_URL}/api/auth/jwks`. Cache it and refetch once on an unknown `kid`.
+- Check `iss` = `{AUTH_URL}/api/auth`, `aud` contains your app id or publishable key, `token_use` = `"app_access"`, plus `exp`/`nbf`.
+- Claims: `sub` (user id), `sid` (session id), `client_id`, `name`, `picture`, `username`, `email`, `email_verified`, `iat`, `nbf`, `exp`, `jti`.
+- A 401 from the exchange means the session is gone: sign in again.
+- Register a webhook endpoint for the app (`appId` set) subscribed to `session.revoked`, and deny-list each `sid` for 300 s. Deny every `sub` named by `user.deleted`.
+
 ## Authorization Design
 
 Kova's global `user.role` is for platform-level roles such as Kova dashboard administration. It is not a substitute for the consumer application's authorization model.
@@ -438,7 +454,7 @@ Use signed Kova webhooks for asynchronous profile synchronization:
 
 ```ts
 const rawBody = await request.text();
-const signature = request.headers.get("x-ralph-auth-signature");
+const signature = request.headers.get("x-webhook-signature"); // "sha256=<hex>"
 
 if (!signature || !verifyWebhookSignature(rawBody, signature, env.KOVA_AUTH_WEBHOOK_SECRET)) {
   return new Response("Invalid signature", { status: 400 });
@@ -448,6 +464,8 @@ const event = JSON.parse(rawBody) as { event: string; data: { userId?: string; i
 ```
 
 Always verify the raw request body before parsing. Make webhook handlers idempotent and tolerate duplicate delivery. Webhooks update local projections; they do not replace request-time authorization.
+
+Session events: `session.revoked` carries `{ reason, sessions: [{ sid, userId, appId }] }` whenever sessions end other than by expiry (sign-out, revoke, ban, lock). An endpoint registered with an `appId` receives only that app's sessions; a platform endpoint receives them only when it lists `session.revoked` by name. `user.deleted` carries `{ userId }`. `user.updated` carries a full profile snapshot `{ userId, name, username, image, emailVerified }` on any user change (`image: null` = avatar removed); upsert it. Apps that verify app access tokens locally use these to deny-list `sid`s.
 
 ## Security Rules
 

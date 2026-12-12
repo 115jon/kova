@@ -15,6 +15,7 @@ import { createAuth } from "../auth";
 import { ALLOWED_IMAGE_TYPES, isFileLike, scanUpload } from "../lib/cdn";
 import { validatePassword } from "../password";
 import { deliverEvent } from "../webhook";
+import { userProfileChanged } from "../lib/user-events";
 import { libraryRouter, wallpaperRouter } from "./user-wallpaper";
 
 const userRouter = new Hono<{ Bindings: Env }>();
@@ -89,6 +90,7 @@ userRouter.post("/avatar", async (c) => {
   await env.DB.prepare(`UPDATE "user" SET image = ?, updatedAt = ? WHERE id = ?`)
     .bind(imageUrl, Date.now(), session.user.id)
     .run();
+  await userProfileChanged(env.DB, session.user.id);
 
   if (oldImage && oldImage.startsWith(env.CDN_URL)) {
     const oldKey = oldImage.replace(`${env.CDN_URL}/`, "").split("?")[0];
@@ -138,6 +140,7 @@ userRouter.delete("/avatar", async (c) => {
   await env.DB.prepare(`UPDATE "user" SET image = NULL, updatedAt = ? WHERE id = ?`)
     .bind(Date.now(), session.user.id)
     .run();
+  await userProfileChanged(env.DB, session.user.id);
 
   if (row?.image && row.image.startsWith(env.CDN_URL)) {
     const oldKey = row.image.replace(env.CDN_URL + "/", "").split("?")[0];
