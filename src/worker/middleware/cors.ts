@@ -47,7 +47,7 @@ import { alternateAuthOrigins } from "../lib/auth-hosts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { KVNamespace } from "@cloudflare/workers-types";
 import {
-  getApplicationByPublishableKey,
+  getApplicationByPublishableKeyCached,
   isOriginAllowed,
 } from "../applications";
 import { setAppId } from "../lib/app-context";
@@ -189,7 +189,7 @@ export async function publishableKeyVouchesFor(
 ): Promise<boolean> {
   const pk = requestPublishableKey(request);
   if (!pk || !origin) return false;
-  const app = await getApplicationByPublishableKey(db, pk).catch(() => null);
+  const app = await getApplicationByPublishableKeyCached(db, pk).catch(() => null);
   return !!app && isOriginAllowed(app, origin);
 }
 
@@ -305,7 +305,7 @@ export async function resolveOrigin(
     if (cached === true) return origin;
     if (cached === false) return "";
 
-    const app = await getApplicationByPublishableKey(db, pk).catch(() => null);
+    const app = await getApplicationByPublishableKeyCached(db, pk).catch(() => null);
     if (app) {
       // Key resolved — apply per-app policy; cache the decision either way.
       const allowed = isOriginAllowed(app, origin);

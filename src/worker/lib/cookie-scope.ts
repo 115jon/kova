@@ -27,7 +27,7 @@
  * working. A platform session bearer is dropped too: an app origin never
  * holds one (lib/token-scope.ts).
  */
-import { getApplicationByPublishableKey, isOriginAllowed } from "../applications";
+import { getApplicationByPublishableKeyCached, isOriginAllowed } from "../applications";
 import { firstPartyOrigins, type FirstPartyHosts } from "../middleware/cors";
 import { withoutSessionCookies } from "./bearer-headers";
 import { requestSessionTokens } from "./platform-session";
@@ -59,7 +59,7 @@ async function cookieAllowed(request: Request, origin: string, db: D1Database, e
   if (!method || method !== request.method) return false;
   const pk = request.headers.get("X-Publishable-Key")?.trim();
   if (!pk) return false;
-  const app = await getApplicationByPublishableKey(db, pk).catch(() => null);
+  const app = await getApplicationByPublishableKeyCached(db, pk).catch(() => null);
   return !!app && isOriginAllowed(app, origin);
 }
 

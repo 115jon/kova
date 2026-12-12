@@ -261,6 +261,61 @@ export async function listApplications(db: D1Database): Promise<Application[]> {
   return (result.results ?? []).map(rowToApp);
 }
 
+/** How long an isolate trusts an app row it read by publishable key. */
+export const APPLICATION_CACHE_TTL_MS = 30_000;
+/** How long after a write this isolate stops storing app rows. */
+const APPLICATION_WRITE_WINDOW_MS = 5_000;
+const APPLICATION_CACHE_MAX_ENTRIES = 500;
+type ApplicationCache = { entries: Map<string, { app: Application; cachedUntil: number }>; writeUntil: number };
+const applicationCaches = new WeakMap<D1Database, ApplicationCache>();
+
+/**
+ * getApplicationByPublishableKey through an isolate-memory cache, for the
+ * request paths that read an app on every call (get-session, CORS, cookie
+ * scope). A change made in another isolate shows within
+ * APPLICATION_CACHE_TTL_MS; writes through this module clear it at once and
+ * stop it storing rows for APPLICATION_WRITE_WINDOW_MS, so a read racing the
+ * write cannot cache the old row. Unknown keys are not cached. Admin pages
+ * read the table directly.
+ */
+export async function getApplicationByPublishableKeyCached(
+  db: D1Database,
+  publishableKey: string,
+  now = Date.now(),
+): Promise<Application | null> {
+  const cache = applicationCacheFor(db);
+  const hit = cache.entries.get(publishableKey);
+  if (hit && hit.cachedUntil > now) return hit.app;
+  const app = await getApplicationByPublishableKey(db, publishableKey);
+  if (!app || Date.now() < cache.writeUntil) return app;
+  cache.entries.delete(publishableKey);
+  if (cache.entries.size >= APPLICATION_CACHE_MAX_ENTRIES) {
+    const oldest = cache.entries.keys().next().value;
+    if (oldest !== undefined) cache.entries.delete(oldest);
+  }
+  cache.entries.set(publishableKey, { app, cachedUntil: now + APPLICATION_CACHE_TTL_MS });
+  return app;
+}
+
+function applicationCacheFor(db: D1Database): ApplicationCache {
+  let cache = applicationCaches.get(db);
+  if (!cache) {
+    cache = { entries: new Map(), writeUntil: 0 };
+    applicationCaches.set(db, cache);
+  }
+  return cache;
+}
+
+/**
+ * Forgets every cached app row in this isolate and stops storing new ones for
+ * APPLICATION_WRITE_WINDOW_MS. Call it before an application write.
+ */
+export function forgetCachedApplications(db: D1Database): void {
+  const cache = applicationCacheFor(db);
+  cache.entries.clear();
+  cache.writeUntil = Date.now() + APPLICATION_WRITE_WINDOW_MS;
+}
+
 /**
  * Resolves an app from its publishable key. A promoted app's pre-promotion key
  * (legacy_publishable_key) resolves to the same app until it is retired, so
@@ -417,6 +472,7 @@ export async function updateApplication(
   kv?: KVNamespace,
   expectedEnvironment?: Application["environment"]
 ): Promise<Application | null> {
+  forgetCachedApplications(db);
   const now = Date.now();
   const sets: string[] = ["updatedAt = ?"];
   const bindings: (string | number | null)[] = [now];
@@ -487,6 +543,7 @@ export async function updateApplication(
 }
 
 export async function deleteApplication(db: D1Database, id: string, kv?: KVNamespace): Promise<void> {
+  forgetCachedApplications(db);
   // Read the slug before deletion so we can invalidate the KV cache
   if (kv) {
     const app = await getApplicationById(db, id).catch(() => null);
@@ -505,6 +562,7 @@ export async function rotateSecretKey(
   id: string,
   signingSecret: string
 ): Promise<string> {
+  forgetCachedApplications(db);
   const envRow = await db
     .prepare(`SELECT environment FROM application WHERE id = ? LIMIT 1`)
     .bind(id)
@@ -542,6 +600,7 @@ export async function promoteApplication(
   id: string,
   signingSecret: string
 ): Promise<PromoteApplicationResult> {
+  forgetCachedApplications(db);
   const app = await getApplicationById(db, id);
   if (!app) return { ok: false, reason: "not_found", error: "Application not found" };
   if (app.environment === "production") {
@@ -594,6 +653,7 @@ export async function retireLegacyPublishableKey(
   db: D1Database,
   id: string
 ): Promise<string | null> {
+  forgetCachedApplications(db);
   const row = await db
     .prepare(`SELECT legacy_publishable_key FROM application WHERE id = ? LIMIT 1`)
     .bind(id)

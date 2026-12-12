@@ -2,6 +2,7 @@ import { apiKey } from "@better-auth/api-key";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { withCloudflare } from "better-auth-cloudflare";
+import { forgetCachedSessions } from "./lib/session-read";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { admin, bearer, genericOAuth, jwt, magicLink, multiSession, organization, twoFactor, username } from "better-auth/plugins";
@@ -324,6 +325,12 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
           // turns the origin/CSRF check off under test runners, and the route
           // tests must see the same check production runs.
           disableOriginCheck: false,
+          // Better Auth 1.7 checks the live schema once per instance: a
+          // sqlite_master read plus one pragma_table_info per table, about 40
+          // D1 queries. The worker builds instances per request, so that ran on
+          // every auth request. migrations/ owns the schema and schema.test.ts
+          // holds it to what Better Auth expects.
+          database: { validateSchema: false },
         },
 
 
@@ -681,6 +688,7 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 id: string;
                 userId: string;
                 expiresAt?: unknown;
+                token?: string;
                 app_id?: string | null;
                 ipAddress?: string | null;
                 userAgent?: string | null;
@@ -689,6 +697,7 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
                 // cleanup in get-session, multi-session replacement, 2FA, revoke-*,
                 // admin). Only a real sign-out is `user.signOut`; the rest are
                 // `session.ended` with the endpoint that did it.
+                if (session.token) forgetCachedSessions(env.DB, { token: session.token });
                 const end = classifySessionEnd(context?.path, sessionExpiryMs(session.expiresAt));
                 const event = eventContext(context);
                 const stashed = deletedSessionContext.get(session);
@@ -1052,3 +1061,21 @@ export function createAuth(env: Env, cf?: IncomingRequestCfProperties, req?: Req
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+const sessionReaders = new WeakMap<object, Auth>();
+
+/**
+ * One auth instance per isolate (per env object) for reading sessions:
+ * building one costs tens of milliseconds of CPU. It has no request context
+ * (no `cf`, no request for audit rows), so it is only for
+ * `auth.api.getSession`; anything that signs in, signs out or writes audit
+ * rows builds its own with createAuth.
+ */
+export function sessionReader(env: Env): Auth {
+  let auth = sessionReaders.get(env);
+  if (!auth) {
+    auth = createAuth(env);
+    sessionReaders.set(env, auth);
+  }
+  return auth;
+}
