@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0](https://github.com/115jon/kova/compare/kova-react-v1.4.0...kova-react-v1.5.0) (2026-12-16)
+
+
+### Features
+
+* **sdk:** ✨ export useKovaBaseStyles for custom data-ra markup ([d69145d](https://github.com/115jon/kova/commit/d69145d59ccd4dfb7149e2a13bfb7ac15fdeee7a))
+
+
+### Performance Improvements
+
+* **sdk:** ⚡️ inject component styles only when a component renders ([c08ddab](https://github.com/115jon/kova/commit/c08ddab73f4629fde886c401b21a3b1387655fbd))
+
 ## [1.4.0](https://github.com/115jon/kova/compare/kova-react-v1.3.0...kova-react-v1.4.0) (2026-12-16)
 
 
