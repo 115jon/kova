@@ -436,7 +436,7 @@ hostedAuthRouter.post("/api/hosted/create-ticket", async (c) => {
     return c.json({ code, kova_auth_code: code, state });
   }
 
-  const code = await createAuthTicket(c.env.KV, {
+  const code = await createAuthTicket(c.env.DB, {
     userId: session.user.id,
     sessionId: session.session.id,
     appId: app.id,
@@ -468,7 +468,7 @@ hostedAuthRouter.post("/api/hosted/exchange-ticket", async (c) => {
 
   if (!code) return c.json({ error: "Missing code" }, 400);
 
-  const result = await exchangeAuthTicket(c.env.KV, code, app.id, redirectUri);
+  const result = await exchangeAuthTicket(c.env.DB, code, app.id, redirectUri);
   if (!result) return c.json({ error: "Invalid or expired ticket" }, 400);
 
   return c.json({
@@ -510,7 +510,7 @@ hostedAuthRouter.get("/oauth-complete", async (c) => {
   }
 
   // Exchange the bounce ticket (issued by oauth-bounce.ts on the main domain)
-  const ticketResult = await exchangeAuthTicket(c.env.KV, ticket, app.id, returnPath ?? redirectUri);
+  const ticketResult = await exchangeAuthTicket(c.env.DB, ticket, app.id, returnPath ?? redirectUri);
   if (!ticketResult) {
     return c.html(
       `<p style="font-family:monospace;color:#f87171;padding:32px">OAuth complete failed: ticket expired or invalid. Please sign in again.</p>`,
@@ -589,7 +589,7 @@ hostedAuthRouter.get("/oauth-complete", async (c) => {
   // If the app has a redirect_uri, issue a new ticket and send the user there
   // (this completes the hosted redirect flow for SDK apps).
   if (redirectUri && isRedirectUriAllowed(app, redirectUri)) {
-    const sdkTicket = await createAuthTicket(c.env.KV, {
+    const sdkTicket = await createAuthTicket(c.env.DB, {
       userId: ticketResult.userId,
       sessionId: ticketResult.sessionId,
       appId: app.id,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryD1, migrationSql } from "../test-support/d1";
-import { createSessionTransferCode, exchangeSessionTransferCode } from "./auth-ticket";
+import { createAuthTicket, createSessionTransferCode, exchangeAuthTicket, exchangeSessionTransferCode } from "./auth-ticket";
 
 const APP = "https://app.example.com";
 
@@ -70,5 +70,66 @@ describe("session transfer codes", () => {
     await expect(exchangeSessionTransferCode(db, opaque, "app_1", "https://tauri.localhost")).resolves.toEqual({ sessionToken: "session_tok" });
     const scheme = await issue("ralphmeet://auth");
     await expect(exchangeSessionTransferCode(db, scheme, "app_1", null)).resolves.toEqual({ sessionToken: "session_tok" });
+  });
+});
+
+const REDIRECT = "https://app.example.com/callback";
+const USER = { userId: "user_1", sessionId: "session_1" };
+
+function tickets() {
+  const { sqlite, db } = memoryD1((sqlite) => sqlite.exec(migrationSql("0037_auth_ticket.sql")));
+  const issue = (now?: number) => createAuthTicket(db, { ...USER, appId: "app_1", redirectUri: REDIRECT }, now);
+  const rows = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM auth_ticket").get() as { n: number }).n;
+  return { db, sqlite, issue, rows };
+}
+
+describe("auth tickets", () => {
+  it("stores only a hash of the ticket", async () => {
+    const { sqlite, issue } = tickets();
+    const code = await issue();
+    const row = sqlite.prepare("SELECT * FROM auth_ticket").get() as Record<string, unknown>;
+    expect(JSON.stringify(row)).not.toContain(code);
+    expect(row["code_hash"]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("gives the session to exactly one of two concurrent exchanges", async () => {
+    const { db, issue, rows } = tickets();
+    const code = await issue();
+    const results = await Promise.all([
+      exchangeAuthTicket(db, code, "app_1", REDIRECT),
+      exchangeAuthTicket(db, code, "app_1", REDIRECT),
+    ]);
+    expect(results.filter(Boolean)).toEqual([USER]);
+    expect(rows()).toBe(0);
+  });
+
+  it("refuses a reused ticket", async () => {
+    const { db, issue } = tickets();
+    const code = await issue();
+    await expect(exchangeAuthTicket(db, code, "app_1", REDIRECT)).resolves.toEqual(USER);
+    await expect(exchangeAuthTicket(db, code, "app_1", REDIRECT)).resolves.toBeNull();
+  });
+
+  it("refuses an expired ticket, and sweeps expired tickets on the next issue", async () => {
+    const { db, issue, rows } = tickets();
+    const code = await issue(Date.now() - 61_000);
+    await expect(exchangeAuthTicket(db, code, "app_1", REDIRECT)).resolves.toBeNull();
+    expect(rows()).toBe(1);
+    await issue();
+    expect(rows()).toBe(1);
+  });
+
+  it("refuses another app's key or another redirect_uri, and leaves the ticket for its own", async () => {
+    const { db, issue } = tickets();
+    const code = await issue();
+    await expect(exchangeAuthTicket(db, code, "app_2", REDIRECT)).resolves.toBeNull();
+    await expect(exchangeAuthTicket(db, code, "app_1", `${REDIRECT}?x=1`)).resolves.toBeNull();
+    await expect(exchangeAuthTicket(db, code, "app_1", REDIRECT)).resolves.toEqual(USER);
+  });
+
+  it("refuses an unknown ticket", async () => {
+    const { db, issue } = tickets();
+    await issue();
+    await expect(exchangeAuthTicket(db, "ticket_unknown", "app_1", REDIRECT)).resolves.toBeNull();
   });
 });
