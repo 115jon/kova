@@ -1,8 +1,10 @@
 // Applies pending D1 migrations to the remote database, then proves none are left.
 // `pnpm run deploy` runs this before `wrangler deploy`, so code never ships ahead
-// of its schema. Any failure (wrong database, apply error, migrations still
+// of its schema (see migrations/README.md: migrations must stay backward-compatible).
+// Any failure (wrong database, apply error, migrations still
 // pending) exits non-zero and stops the deploy.
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -27,6 +29,9 @@ function fail(message) {
   console.error(`\nmigrate-remote: ${message}. Deploy stopped.`);
   process.exit(1);
 }
+
+const { version } = JSON.parse(readFileSync(join(wranglerDir, "package.json"), "utf8"));
+console.log(`migrate-remote: wrangler ${version}, database binding ${DATABASE}`);
 
 const apply = wrangler(["d1", "migrations", "apply", DATABASE, "--remote"], false);
 if (apply.status !== 0) fail(`applying migrations failed (exit ${apply.status ?? apply.signal})`);
