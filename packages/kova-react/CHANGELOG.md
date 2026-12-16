@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.0](https://github.com/115jon/kova/compare/kova-react-v1.3.0...kova-react-v1.4.0) (2026-12-16)
+
+
+### Features
+
+* **sdk:** ✨ let apps own token storage and auth attempts ([983913b](https://github.com/115jon/kova/commit/983913bf580355592511da5d7deedb39e53156d3))
+* **sdk:** ✨ offer kova consent and keep sign-out to the app ([713e3cf](https://github.com/115jon/kova/commit/713e3cf2f9dc40356a98a51a70aecf3f22979acb))
+* **sdk:** ✨ replace spinners with progress bars and default to archivo ([e1285b9](https://github.com/115jon/kova/commit/e1285b979210800c2c51bb54347944d0a04c3428))
+
+
+### Bug Fixes
+
+* **sdk:** 🐛 report failed code exchanges and announce sign-up links ([2d07d56](https://github.com/115jon/kova/commit/2d07d56f8eb638da581c091d48d87cb4636f292e))
+* **sdk:** 🐛 show the security panel's pending state without a spinner ([17e5fb6](https://github.com/115jon/kova/commit/17e5fb65dfa16b97fb84e8e79e164ea3f8dbf78b))
+
 ## [1.3.0](https://github.com/115jon/kova/compare/kova-react-v1.2.0...kova-react-v1.3.0) (2026-11-05)
 
 
