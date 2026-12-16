@@ -1,12 +1,14 @@
 /**
  * CSS custom-property injection.
  *
- * Writes a `<style id="ra-vars">` tag into `<head>` that maps
- * AppearanceVariables to CSS custom properties on `:root`.
- * Components reference these via `var(--ra-*)`. This keeps all
- * styling zero-dependency while still being fully overridable.
+ * The provider writes a `<style id="ra-vars">` tag into `<head>` that maps
+ * AppearanceVariables to CSS custom properties on `:root`. The components'
+ * structural styles go in a separate `<style id="ra-base">`, injected once by
+ * the first component that renders, so an app that only uses the hooks never
+ * ships or injects them. Components reference the tokens via `var(--ra-*)`.
  */
 
+import { useInsertionEffect } from "react";
 import type { AppearanceVariables } from "../types";
 
 // Stable map between appearance keys and CSS property names
@@ -59,13 +61,20 @@ export function injectAppearanceVars(
     .map(([key, value]) => `  ${VAR_MAP[key]}: ${value};`)
     .join("\n");
 
-  // We also inject the SDK's base structural styles here the first time.
-  // They use only var(--ra-*) tokens — never hardcoded colours.
-  const css = `
-:root {
+  const css = `:root {
 ${declarations}
+}`;
+
+  const el = document.createElement("style");
+  el.id = id;
+  el.textContent = css;
+  document.head.appendChild(el);
+
+  return id;
 }
 
+// They use only var(--ra-*) tokens — never hardcoded colours.
+const BASE_CSS = `
 /* ── @kova/react base styles ─────────────────────────────────── */
 [data-ra-root] {
   font-family: var(--ra-font);
@@ -794,10 +803,18 @@ ${declarations}
 }
 `.trim();
 
-  const el = document.createElement("style");
-  el.id = id;
-  el.textContent = css;
-  document.head.appendChild(el);
+const BASE_ID = "ra-base";
 
-  return id;
+/** Adds the components' structural stylesheet to `<head>`, once per document. */
+function ensureBaseStyles(): void {
+  if (typeof document === "undefined" || document.getElementById(BASE_ID)) return;
+  const el = document.createElement("style");
+  el.id = BASE_ID;
+  el.textContent = BASE_CSS;
+  document.head.appendChild(el);
+}
+
+/** Every SDK component calls this so its styles exist before it paints. */
+export function useKovaBaseStyles(): void {
+  useInsertionEffect(ensureBaseStyles, []);
 }

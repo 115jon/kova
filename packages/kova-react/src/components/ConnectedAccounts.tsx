@@ -18,6 +18,7 @@ import { useLinkedAccounts } from "../hooks/use-linked-accounts";
 import type { AppearanceElements } from "../types";
 import { CheckIcon, KeyIcon, ProviderIcon, providerLabel } from "./icons";
 import { Alert } from "./ui";
+import { useKovaBaseStyles } from "../styles/inject";
 
 // ── Known providers to always render (connected or not) ──────────────────────
 //
@@ -78,6 +79,7 @@ export function ConnectedAccounts({
   elements,
   layout = "compact",
 }: ConnectedAccountsProps) {
+  useKovaBaseStyles();
   const { oauthProviders, hasBearerSession, authUrl } = useKovaAuth();
 
   const { accounts, isLoaded, isUpdating, error, linkAccount } =

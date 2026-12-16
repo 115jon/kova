@@ -37,6 +37,7 @@ import {
 } from "./icons";
 import { Avatar } from "./ui";
 import { UserSecurity } from "./UserSecurity";
+import { useKovaBaseStyles } from "../styles/inject";
 
 // ── Multi-session device sessions ─────────────────────────────────────────────
 
@@ -175,6 +176,7 @@ export function UserButton({
   appearance: instanceAppearance,
   className,
 }: UserButtonProps) {
+  useKovaBaseStyles();
   const { appearance: providerAppearance, afterSignOutUrl: providerUrl } =
     useKovaAuth();
   const merged = mergeAppearance(providerAppearance, instanceAppearance);

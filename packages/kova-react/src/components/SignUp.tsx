@@ -42,6 +42,7 @@ import {
   Skeleton,
   SubmitButton,
 } from "./ui";
+import { useKovaBaseStyles } from "../styles/inject";
 
 // ── Password strength indicator ────────────────────────────────────────────────
 
@@ -147,6 +148,7 @@ export function SignUp({
   appearance: instanceAppearance,
   className,
 }: SignUpProps) {
+  useKovaBaseStyles();
   const {
     appearance: providerAppearance,
     afterSignUpUrl: providerUrl,

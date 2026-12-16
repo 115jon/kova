@@ -1,3 +1,4 @@
+import { useKovaBaseStyles } from "@115jon/kova-react";
 import type { AppAppearance } from "@/lib/app-sign-in";
 import { chooserAccounts, type ChooserAccount, type DeviceSession } from "@/lib/account-chooser";
 import { multiSession } from "@/lib/auth-client";
@@ -44,6 +45,8 @@ export function AccountChooser({ appearance, active, onContinue, onUseAnother }:
   onContinue: () => void;
   onUseAnother: () => void;
 }) {
+  // Built from the SDK's data-ra-* card markup, shown in place of <SignIn>.
+  useKovaBaseStyles();
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

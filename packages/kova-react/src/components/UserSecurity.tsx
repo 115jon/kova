@@ -32,6 +32,7 @@ import {
 import { mergeAppearance, useKovaAuth } from "../context";
 import type { AppearanceElements, UserSecurityProps } from "../types";
 import { Alert, Skeleton, visuallyHiddenStyle } from "./ui";
+import { useKovaBaseStyles } from "../styles/inject";
 
 type Announce = (message: string) => void;
 
@@ -465,6 +466,7 @@ export function UserSecurity({
   appearance: instanceAppearance,
   className,
 }: UserSecurityProps) {
+  useKovaBaseStyles();
   const { appearance: providerAppearance, authUrl, publishableKey, sessionToken } = useKovaAuth();
   const el = mergeAppearance(providerAppearance, instanceAppearance).elements ?? {};
   const [announcement, setAnnouncement] = useState("");
