@@ -165,8 +165,8 @@ All workspace scripts are orchestrated from the root:
 | `caddy start --config Caddyfile` | Root | Starts the HTTPS proxy for `auth.lvh.me` and wildcard app subdomains |
 | `pnpm build` | Root | Builds the TanStack Start Worker application and React SDK |
 | `pnpm migrate:dev` | Root | Applies D1 migrations locally |
-| `pnpm migrate:prod` | Root | Applies D1 migrations remotely |
-| `pnpm run deploy` | Root | Builds and deploys the single Cloudflare Worker |
+| `pnpm migrate:prod` | Root | Applies D1 migrations remotely and fails if any are still pending |
+| `pnpm run deploy` | Root | Builds, applies pending remote D1 migrations (stops if any fail or remain), then deploys the Worker |
 
 ---
 
