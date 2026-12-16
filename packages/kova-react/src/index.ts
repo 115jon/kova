@@ -150,6 +150,9 @@ export type {
   ProtectProps,
   // Config
   KovaAuthConfig,
+  KovaAttemptKind,
+  KovaTokenKind,
+  KovaTokenSource,
   KovaMembership,
   KovaOrganization,
   KovaSession,

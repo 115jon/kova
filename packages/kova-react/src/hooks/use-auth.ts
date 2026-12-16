@@ -31,8 +31,11 @@ export interface UseAuthReturn {
   orgRole: string | null;
   /** Return the current raw session token for bearer-authenticated app APIs. */
   getToken: () => Promise<string | null>;
-  /** Imperatively sign out. */
-  signOut: (callbackURL?: string) => Promise<void>;
+  /**
+   * Imperatively sign out, then go to `callbackURL` (default
+   * `afterSignOutUrl`). Pass `false` to stay on the page.
+   */
+  signOut: (callbackURL?: string | false) => Promise<void>;
   /**
    * True when the browser is signed in to Kova but the user has not yet
    * allowed this app to use their account. `requestConsent()` asks them.
@@ -57,6 +60,7 @@ export function useAuth(): UseAuthReturn {
     hasBearerSession,
     sessionToken,
     consentUrl,
+    startAttempt,
   } = useKovaAuth();
   // Shared session subscription — avoids a duplicate get-session request.
   const result = sessionResult;
@@ -69,8 +73,11 @@ export function useAuth(): UseAuthReturn {
     (rawSession as { token?: string | null } | null)?.token ?? null;
 
   const signOut = useCallback(
-    async (callbackURL?: string) => {
+    async (callbackURL?: string | false) => {
       const dest = callbackURL ?? afterSignOutUrl;
+      const owner = await startAttempt("signout");
+      if (owner === false) return;
+      const signal = owner ? { signal: owner } : {};
       if (hasBearerSession) {
         // Cross-origin Bearer flow: revoke this app-scoped session token, end
         // this app's sessions for the browser (Kova's keyed sign-out, which
@@ -83,6 +90,7 @@ export function useAuth(): UseAuthReturn {
               {
                 method: "POST",
                 headers: { Authorization: `Bearer ${sessionToken}` },
+                ...signal,
               },
             );
           } catch {}
@@ -91,10 +99,12 @@ export function useAuth(): UseAuthReturn {
           await createKovaAuthClient({
             authUrl,
             publishableKey,
-          }).signOut();
+          }).signOut(owner ? { fetchOptions: signal } : undefined);
         } catch {}
+        // A newer attempt took over: the token is its, not ours to clear.
+        if (owner?.aborted) return;
         clearSessionToken();
-        if (typeof window !== "undefined") {
+        if (dest !== false && typeof window !== "undefined") {
           window.location.href = dest;
         }
       } else {
@@ -110,7 +120,7 @@ export function useAuth(): UseAuthReturn {
           } catch {}
         }
 
-        if (typeof window !== "undefined") {
+        if (dest !== false && !owner?.aborted && typeof window !== "undefined") {
           window.location.href = dest;
         }
       }
@@ -124,6 +134,7 @@ export function useAuth(): UseAuthReturn {
       publishableKey,
       rawSessionToken,
       sessionToken,
+      startAttempt,
     ],
   );
 

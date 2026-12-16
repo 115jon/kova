@@ -145,7 +145,8 @@ the browser to Kova's consent page and back. Signing in through your app's own
 form counts as consent. Apps the platform runs itself (first-party) skip it.
 
 `signOut()` ends your app's sessions in this browser. The user stays signed in
-to Kova and to other apps.
+to Kova and to other apps. It then goes to `afterSignOutUrl`; `signOut(false)`
+stays on the page.
 
 ```tsx
 import { useUser } from "@115jon/kova-react";
@@ -157,6 +158,34 @@ function Profile() {
   return <h1>Hello, {user.name}!</h1>;
 }
 ```
+
+### Storing the session token yourself
+
+By default the SDK keeps your app's session token in `localStorage`. An app
+that stores it elsewhere (a native shell, IndexedDB, an encrypted store) passes
+`persist`, and seeds the SDK at startup with `initialSessionToken`:
+
+```tsx
+<KovaAuthProvider
+  publishableKey="pk_live_..."
+  initialSessionToken={await store.load()}
+  persist={async (token, { kind, userId, expiresAt }) => store.save(token, { userId, expiresAt })}
+  onSessionTokenChange={(token) => { if (!token) void store.clear(); }}
+>
+```
+
+`persist` runs before the SDK uses a new token. Return `false` to refuse it.
+With `persist` set, a sign-in with an email, username, phone, second factor or
+passkey resolves only after the token is minted and persisted. `userId` and
+`expiresAt` (ISO 8601) are absent from older Kova servers. The session
+slides while used, so `expiresAt` is the earliest it can end.
+
+`attemptStart(kind, state?)` hears each auth attempt as it starts: `mint`,
+`exchange`, `credentials`, `outbound` (a hosted or emailed sign-in about to
+leave the page, with its `state`) and `signout`. Return an `AbortSignal` that
+you abort when a newer attempt takes over, so the older one's token is
+dropped, or `false` to refuse the attempt. Use it to keep tabs from racing
+each other. Mints and code exchanges give up after 8 seconds.
 
 ---
 
