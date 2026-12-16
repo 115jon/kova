@@ -7,7 +7,8 @@ const sessionMayActForApp = vi.fn(async (_db: unknown, _sessionId: unknown, _app
 const resolveAppScopedSession = vi.fn(async (_db: unknown, _input: unknown) => ({ token: "app-token" }));
 
 vi.mock("../../auth", () => ({ createAuth: () => ({ api: { getSession } }) }));
-vi.mock("../../lib/app-session", () => ({
+vi.mock("../../lib/app-session", async (original) => ({
+  ...await original<typeof import("../../lib/app-session")>(),
   resolveAppScopedSession: (db: unknown, input: unknown) => resolveAppScopedSession(db, input),
   sessionMayActForApp: (db: unknown, sessionId: unknown, appId: unknown) => sessionMayActForApp(db, sessionId, appId),
 }));

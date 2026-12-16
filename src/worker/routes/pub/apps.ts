@@ -43,7 +43,7 @@ import { APP_JWT_TTL_SECONDS, appJwtClaims } from "../../lib/app-jwt";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
 import { consentPageUrl, hasAppConsent } from "../../lib/app-consent";
-import { parentRevoked, resolveAppScopedSession, sessionMayActForApp, slideSessionExpiry, slidingRefreshValues } from "../../lib/app-session";
+import { parentRevoked, resolveAppScopedSession, sessionExpiryMs, sessionMayActForApp, slideSessionExpiry, slidingRefreshValues } from "../../lib/app-session";
 import { inBackground } from "../../lib/background";
 import { endSessions } from "../../lib/session-events";
 import { noteSlidSession, readAppBearerSession } from "../../lib/session-read";
@@ -423,8 +423,19 @@ pubAppsRouter.post("/:pk/session-token", async (c) => {
     return Response.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  return Response.json({ sessionToken: appSession.token });
+  return Response.json(mintedSession(appSession.token, appSession.userId, appSession.expiresAt));
 });
+
+/**
+ * The body both mint endpoints return: the bearer, whose session it is, and
+ * when it expires (ISO 8601, as get-session reports `session.expiresAt`). The
+ * expiry slides while the app uses the session, so treat it as a floor, not a
+ * deadline. Null only if the stored value is unreadable.
+ */
+function mintedSession(sessionToken: string, userId: string, expiresAt: unknown) {
+  const ms = sessionExpiryMs(expiresAt);
+  return { sessionToken, userId, expiresAt: ms === null ? null : new Date(ms).toISOString() };
+}
 
 // ── POST /:pk/revoke-session — revoke the current app-scoped bearer session ──
 //
@@ -565,7 +576,8 @@ async function revokeAppSession(db: D1Database, appId: string, token: string, re
 // was appended to the redirect URI.  The server:
 //   1. Verifies the code exists in KV, was created for this pk, and is < 60s old.
 //   2. Deletes the code (single-use).
-//   3. Returns the raw session token.
+//   3. Reads the app session the code names (gone, expired or banned → 401).
+//   4. Returns the raw session token, its user id and its expiry.
 //
 // The SDK stores the token in memory (React state) and injects it as
 // `Authorization: Bearer <token>` on all requests to the auth server.  Better Auth
@@ -616,7 +628,17 @@ pubAppsRouter.post("/:pk/exchange-code", async (c) => {
     );
   }
 
-  return Response.json({ sessionToken: result.sessionToken });
+  // The session can end in the code's 60s life (signed out, banned). The read
+  // also warms the session cache for the get-session that follows.
+  const session = await readAppBearerSession(c.env.DB, result.sessionToken, app.id);
+  if (!session) {
+    return Response.json(
+      { error: "invalid_code", message: "The transfer code is invalid, expired, or already used." },
+      { status: 401 }
+    );
+  }
+
+  return Response.json(mintedSession(result.sessionToken, String(session.body.session["userId"]), session.body.session["expiresAt"]));
 });
 
 // ── Device-code sign-in (public client) ───────────────────────────────────────
