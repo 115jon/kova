@@ -52,7 +52,9 @@ function environment() {
     DB: { prepare: () => ({ bind: () => ({ all: async () => {
       if (databaseFails) throw new Error("database unavailable");
       return { results: providerRows, success: true };
-    } }) }) },
+    } }) }),
+    // Transfer codes are written in one batch (lib/auth-ticket).
+    batch: async (statements: unknown[]) => statements.map(() => ({ success: true })) },
     KV: {
       get: async (key: string) => values.get(key) ?? null,
       put: async (key: string, value: string) => { values.set(key, value); },

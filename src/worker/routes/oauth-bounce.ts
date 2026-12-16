@@ -474,7 +474,7 @@ async function handleSdkBounce(
 
   // Create a 60-second single-use transfer code bound to this pk
   const expectedOrigin = new URL(redirectUri).origin;
-  const code = await createSessionTransferCode(c.env.KV, appSessionToken, pk, expectedOrigin);
+  const code = await createSessionTransferCode(c.env.DB, { appId: app.id, sessionToken: appSessionToken, expectedOrigin });
 
   // ── Build redirect URL ────────────────────────────────────────────────────
   const dest = new URL(redirectUri);

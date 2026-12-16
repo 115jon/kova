@@ -41,7 +41,7 @@ function seeded() {
   sessions = new Map();
   const { sqlite, db } = memoryD1((sqlite) => {
     sqlite.exec("CREATE TABLE application (id TEXT PRIMARY KEY)");
-    for (const name of ["0000_init.sql", "0003_add_two_factor.sql", "0005_add_organizations.sql", "0007_add_plugins.sql", "0016_session_app_tracking.sql", "0022_user_wallpapers.sql", "0030_session_parent.sql"]) {
+    for (const name of ["0000_init.sql", "0003_add_two_factor.sql", "0005_add_organizations.sql", "0007_add_plugins.sql", "0016_session_app_tracking.sql", "0022_user_wallpapers.sql", "0030_session_parent.sql", "0036_session_transfer_code.sql"]) {
       sqlite.exec(migrationSql(name));
     }
     sqlite.exec("INSERT INTO application (id) VALUES ('app_1'), ('app_2')");
@@ -274,7 +274,7 @@ describe("the mint endpoints say whose session it is and when it expires", () =>
 
   async function codeFor(env: Env, token: string) {
     const { createSessionTransferCode } = await import("../../lib/auth-ticket");
-    return createSessionTransferCode(env.KV as never, token, "pk_test", "https://meet.example");
+    return createSessionTransferCode(env.DB, { appId: "app_1", sessionToken: token, expectedOrigin: "https://meet.example" });
   }
 
   it("POST /session-token returns the user id and the app session's expiry, minted or reused", async () => {
@@ -320,6 +320,15 @@ describe("the mint endpoints say whose session it is and when it expires", () =>
     const reused = await exchange(env, code);
     expect(reused.status).toBe(401);
     expect(await reused.json()).toMatchObject({ error: "invalid_code" });
+  });
+
+  it("POST /exchange-code gives a code to exactly one of two concurrent requests", async () => {
+    const db = seeded();
+    const env = { ...db.env, KV: memoryKv() } as unknown as Env;
+    const code = await codeFor(env, await tokenFor(db, db.browser("chrome_machine_a")));
+
+    const statuses = (await Promise.all([exchange(env, code), exchange(env, code)])).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 401]);
   });
 
   it("POST /exchange-code answers 401 when the session ended within the code's life", async () => {

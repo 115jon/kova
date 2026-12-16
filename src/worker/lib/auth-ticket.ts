@@ -59,26 +59,16 @@ export interface ExchangeTicketResult {
 // in the Authorization header for subsequent get-session / API calls.
 //
 // Security properties:
-//   - 256-bit random code — not guessable
-//   - Single-use (deleted on exchange)
-//   - 60-second hard TTL — window for timing attacks shrunk to near-zero
-//   - pk-bound — only the initiating app's pk can exchange it
+//   - 256-bit random code — not guessable; only its SHA-256 is stored
+//   - Single-use: exchange is one atomic DELETE … RETURNING in D1, so of any
+//     number of concurrent exchanges exactly one gets the row
+//   - 60-second hard expiry, checked in the same statement
+//   - app-bound — only the initiating app (either of its keys) can exchange it
 //   - origin-bound — stored origin must match the exchange Origin header
 //   - The returned sessionToken IS the raw Better Auth session token; it is
 //     equivalent to the cookie value and is validated against D1 on every use.
 //     Storing it in JS memory (not localStorage) provides the same security
 //     posture as sessionStorage — cleared on tab close, invisible to other tabs.
-
-export interface SessionTransferPayload {
-  /** Raw Better Auth session token (= cookie value) for Bearer auth */
-  sessionToken: string;
-  /** Publishable key that initiated the OAuth — only this app can exchange */
-  publishableKey: string;
-  /** Origin of the allowlisted redirect_uri — required at exchange */
-  expectedOrigin: string;
-  /** Unix timestamp (ms) for age validation */
-  issuedAt: number;
-}
 
 export interface ExchangeTransferResult {
   /** Raw session token to inject as `Authorization: Bearer <token>` */
@@ -89,13 +79,11 @@ export interface ExchangeTransferResult {
 
 /** KV TTL for auth tickets (seconds). 60s is deliberately short — use it fast. */
 const TICKET_TTL_SECONDS = 60;
-/** KV TTL for session transfer codes. 60s is the KV minimum; single-use guarantee is the real protection. */
-const TRANSFER_TTL_SECONDS = 60;
+/** How long a session transfer code can be exchanged (ms). */
+const TRANSFER_TTL_MS = 60_000;
 
 /** KV key prefix for tickets. `ticket:{code}` */
 const TICKET_KEY_PREFIX = "ticket:";
-/** KV key prefix for transfer codes. `transfer:{code}` — separate namespace from tickets. */
-const TRANSFER_KEY_PREFIX = "transfer:";
 
 // ── Ticket generator ───────────────────────────────────────────────────────────
 
@@ -214,85 +202,79 @@ export async function exchangeAuthTicket(
 // ── Session Transfer Code API ──────────────────────────────────────────────────
 
 /**
- * Creates a session transfer code and stores it in KV.
+ * Creates a session transfer code and records it in D1 (only its hash).
  *
- * Called by /api/hosted/oauth-complete?mode=sdk after a successful OAuth sign-in
- * on the main auth domain. The code is returned to the consumer app in the URL
- * query string (?kova_auth_code=xxx) so the SDK can exchange it for a Bearer token.
+ * Called after a successful sign-in on the auth domain, by
+ * /api/hosted/oauth-complete?mode=sdk and the native hand-off. The code goes
+ * back to the app in the URL (?kova_auth_code=xxx) and the SDK exchanges it
+ * for the session token. The same write sweeps expired codes.
  *
- * @param kv             KV namespace binding
- * @param sessionToken   Raw Better Auth session token (= the value in the session cookie)
- * @param publishableKey The app's pk — only this app can exchange the code
- * @param expectedOrigin Origin of the allowlisted redirect_uri
+ * @param expectedOrigin Origin of the allowlisted redirect_uri. An opaque or
+ *                       custom-scheme origin ("null", mira://) accepts any
+ *                       exchange origin: native webviews send their own.
  */
 export async function createSessionTransferCode(
-  kv: KVNamespace,
-  sessionToken: string,
-  publishableKey: string,
-  expectedOrigin: string,
+  db: D1Database,
+  input: { appId: string; sessionToken: string; expectedOrigin: string },
+  now = Date.now(),
 ): Promise<string> {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const b64 = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
   const code = `xfr_${b64}`; // `xfr_` prefix distinguishes transfer codes from tickets
 
-  const payload: SessionTransferPayload = {
-    sessionToken,
-    publishableKey,
-    expectedOrigin,
-    issuedAt: Date.now(),
-  };
-
-  await kv.put(`${TRANSFER_KEY_PREFIX}${code}`, JSON.stringify(payload), {
-    expirationTtl: TRANSFER_TTL_SECONDS,
-  });
-
+  const anyOrigin = isOpaqueOrCustomSchemeOrigin(input.expectedOrigin);
+  await db.batch([
+    db.prepare("DELETE FROM session_transfer_code WHERE expires_at <= ?").bind(now),
+    db
+      .prepare(
+        `INSERT INTO session_transfer_code (code_hash, app_id, session_token, expected_origin, any_origin, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        await transferCodeHash(code),
+        input.appId,
+        input.sessionToken,
+        anyOrigin ? input.expectedOrigin : (webOrigin(input.expectedOrigin) ?? input.expectedOrigin),
+        anyOrigin ? 1 : 0,
+        now + TRANSFER_TTL_MS,
+      ),
+  ]);
   return code;
 }
 
 /**
- * Exchanges a session transfer code for the raw session token.
+ * Claims a session transfer code: one atomic DELETE … RETURNING, so a code is
+ * exchanged at most once however many requests race for it. A code for
+ * another app, from another origin, or past its expiry matches nothing and is
+ * left as it is.
  *
- * The code is **deleted from KV on first call** (single-use).
- *
- * @param kv             KV namespace binding
- * @param code           The transfer code from the consumer app's URL (`?kova_auth_code=xxx`)
- * @param publishableKey The requesting app's pk — must match what was stored.
- *                       Pass every key of the resolved app (current and
- *                       legacy) so a promoted app's codes survive the key change.
- * @param origin         Browser Origin header from the exchange request
- * @returns The session token, or null if the code is invalid/expired/mismatched
+ * @param appId  The requesting app. A promoted app keeps its id, so codes
+ *               minted under either of its keys exchange.
+ * @param origin Browser Origin header from the exchange request
+ * @returns The session token, or null if the code is invalid, used, expired or mismatched
  */
 export async function exchangeSessionTransferCode(
-  kv: KVNamespace,
+  db: D1Database,
   code: string,
-  publishableKey: string | readonly string[],
+  appId: string,
   origin: string | null,
+  now = Date.now(),
 ): Promise<ExchangeTransferResult | null> {
-  const key = `${TRANSFER_KEY_PREFIX}${code}`;
+  const row = await db
+    .prepare(
+      `DELETE FROM session_transfer_code
+       WHERE code_hash = ? AND app_id = ? AND expires_at > ? AND (any_origin = 1 OR expected_origin = ?)
+       RETURNING session_token`,
+    )
+    .bind(await transferCodeHash(code), appId, now, webOrigin(origin))
+    .first<{ session_token: string }>();
+  return row ? { sessionToken: row.session_token } : null;
+}
 
-  const raw = await kv.get(key).catch(() => null);
-  if (!raw) return null;
-
-  // Delete immediately — single-use guarantee
-  kv.delete(key).catch(() => { });
-
-  let payload: SessionTransferPayload;
-  try {
-    payload = JSON.parse(raw) as SessionTransferPayload;
-  } catch {
-    return null;
-  }
-
-  // pk binding check
-  const keys: readonly string[] = typeof publishableKey === "string" ? [publishableKey] : publishableKey;
-  if (!keys.includes(payload.publishableKey)) return null;
-  if (!originMatches(payload.expectedOrigin, origin)) return null;
-
-  // Belt-and-suspenders age check (KV TTL is primary guard)
-  if (Date.now() - payload.issuedAt > TRANSFER_TTL_SECONDS * 1000 + 5_000) return null;
-
-  return { sessionToken: payload.sessionToken };
+async function transferCodeHash(code: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function isOpaqueOrCustomSchemeOrigin(value: string): boolean {
@@ -305,16 +287,13 @@ function isOpaqueOrCustomSchemeOrigin(value: string): boolean {
   }
 }
 
-function originMatches(expected: string | undefined, origin: string | null): boolean {
-  if (!expected) return false;
-  // Custom-scheme bounce stores opaque origin "null". Native webviews then
-  // exchange from tauri.localhost (or with no Origin). The code is already
-  // pk-bound, single-use, and 60s TTL.
-  if (isOpaqueOrCustomSchemeOrigin(expected)) return true;
-  if (!origin) return false;
+/** The http(s) origin of a URL or Origin header, or null. */
+function webOrigin(value: string | null): string | null {
+  if (!value) return null;
   try {
-    return new URL(expected).origin === new URL(origin).origin;
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
   } catch {
-    return false;
+    return null;
   }
 }

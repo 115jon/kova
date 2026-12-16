@@ -14,12 +14,7 @@ const getSession = vi.fn(async () => session);
 const insertAppScopedSession = vi.fn(async (_db: unknown, _input: unknown) => undefined);
 const sessionMayActForApp = vi.fn(async (_db: unknown, _sessionId: unknown, _appId: unknown) => true);
 const createAuthTicket = vi.fn(async (_kv: unknown, _payload: unknown) => "ticket_https");
-const createSessionTransferCode = vi.fn(async (
-  _kv: unknown,
-  _token: unknown,
-  _pk: unknown,
-  _origin: unknown,
-) => "xfr_native");
+const createSessionTransferCode = vi.fn(async (_db: unknown, _input: unknown) => "xfr_native");
 
 vi.mock("../auth", () => ({
   createAuth: () => ({ api: { getSession }, handler: async () => new Response("proxied") }),
@@ -33,12 +28,7 @@ vi.mock("../lib/app-session", () => ({
 
 vi.mock("../lib/auth-ticket", () => ({
   createAuthTicket: (kv: unknown, payload: unknown) => createAuthTicket(kv, payload),
-  createSessionTransferCode: (
-    kv: unknown,
-    token: unknown,
-    pk: unknown,
-    origin: unknown,
-  ) => createSessionTransferCode(kv, token, pk, origin),
+  createSessionTransferCode: (db: unknown, input: unknown) => createSessionTransferCode(db, input),
   exchangeAuthTicket: vi.fn(),
 }));
 
@@ -140,9 +130,7 @@ describe("hosted password create-ticket", () => {
     );
     expect(createSessionTransferCode).toHaveBeenCalledWith(
       {},
-      "app_session_token",
-      "pk_live_mira",
-      "null",
+      { appId: "app_mira", sessionToken: "app_session_token", expectedOrigin: "null" },
     );
   });
 

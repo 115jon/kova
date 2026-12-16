@@ -39,7 +39,21 @@ export function memoryD1(setup: (sqlite: DatabaseSync) => void) {
     return prepared as unknown as D1PreparedStatement;
   };
 
-  return { sqlite, db: { prepare } as unknown as D1Database };
+  // D1 runs a batch as one transaction.
+  const batch = async (statements: D1PreparedStatement[]) => {
+    sqlite.exec("BEGIN");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      sqlite.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sqlite.exec("ROLLBACK");
+      throw error;
+    }
+  };
+
+  return { sqlite, db: { prepare, batch } as unknown as D1Database };
 }
 
 /** Every file in migrations/, in apply order, the way wrangler runs them. */

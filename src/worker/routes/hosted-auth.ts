@@ -428,12 +428,11 @@ hostedAuthRouter.post("/api/hosted/create-ticket", async (c) => {
       cf: c.req.raw.cf as IncomingRequestCfProperties | undefined,
       audit: { via: "native" },
     });
-    const code = await createSessionTransferCode(
-      c.env.KV,
-      appSessionToken,
-      app.publishable_key,
-      new URL(redirectUri).origin,
-    );
+    const code = await createSessionTransferCode(c.env.DB, {
+      appId: app.id,
+      sessionToken: appSessionToken,
+      expectedOrigin: new URL(redirectUri).origin,
+    });
     return c.json({ code, kova_auth_code: code, state });
   }
 

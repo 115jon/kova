@@ -36,7 +36,7 @@
 
 import { Hono } from "hono";
 import type { KVNamespace } from "@cloudflare/workers-types";
-import { deviceVerificationUris, getApplicationByPublishableKey, getApplicationByPublishableKeyCached, isRedirectUriAllowed, publishableKeysOf } from "../../applications";
+import { deviceVerificationUris, getApplicationByPublishableKey, getApplicationByPublishableKeyCached, isRedirectUriAllowed } from "../../applications";
 import { logAudit } from "../../audit";
 import { createAuth, sessionReader } from "../../auth";
 import { APP_JWT_TTL_SECONDS, appJwtClaims } from "../../lib/app-jwt";
@@ -574,8 +574,8 @@ async function revokeAppSession(db: D1Database, appId: string, token: string, re
 // Called by the SDK immediately after landing back at the consumer app from the
 // oauth-complete bounce (mode=sdk).  The SDK passes the `kova_auth_code` that
 // was appended to the redirect URI.  The server:
-//   1. Verifies the code exists in KV, was created for this pk, and is < 60s old.
-//   2. Deletes the code (single-use).
+//   1. Claims the code in one atomic D1 delete: it must exist, belong to this
+//      app and origin, and be < 60s old. Only one exchange can win it.
 //   3. Reads the app session the code names (gone, expired or banned → 401).
 //   4. Returns the raw session token, its user id and its expiry.
 //
@@ -610,15 +610,10 @@ pubAppsRouter.post("/:pk/exchange-code", async (c) => {
     return Response.json({ error: "code is required" }, { status: 400 });
   }
 
-  // Validate the transfer code (single-use, pk-bound, 60s TTL)
+  // Claim the transfer code (single-use, app-bound, origin-bound, 60s). By app
+  // id, so a code minted under either of a promoted app's keys exchanges.
   const { exchangeSessionTransferCode } = await import("../../lib/auth-ticket");
-  const result = await exchangeSessionTransferCode(
-    c.env.KV,
-    code,
-    // Either key of the app: the code may have been minted under the other one.
-    publishableKeysOf(app),
-    c.req.header("Origin") ?? null,
-  );
+  const result = await exchangeSessionTransferCode(c.env.DB, code, app.id, c.req.header("Origin") ?? null);
 
   if (!result) {
     // Code expired, already used, or pk mismatch — all cases treated as invalid
