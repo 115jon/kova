@@ -245,6 +245,12 @@ All elements are also addressable via the `data-ra-element` attribute in plain C
 }
 ```
 
+The provider sets only the `--ra-*` custom properties. The components' own
+stylesheet is injected by the first SDK component that renders, so an app that
+uses only the hooks never ships it. If you build your own markup from
+`data-ra-root` / `data-ra-element` without rendering an SDK component, call
+`useKovaBaseStyles()` in that component to get the same styles.
+
 ---
 
 ## Publishable Key

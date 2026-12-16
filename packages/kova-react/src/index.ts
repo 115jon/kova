@@ -33,6 +33,8 @@ export { SignIn } from "./components/SignIn";
 export { SignUp } from "./components/SignUp";
 export { UserButton } from "./components/UserButton";
 export { UserSecurity } from "./components/UserSecurity";
+// Injects the components' stylesheet for custom markup built from data-ra-* elements.
+export { useKovaBaseStyles } from "./styles/inject";
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
 export { useAuth } from "./hooks/use-auth";
