@@ -115,6 +115,20 @@ describe("composed Worker boundary", () => {
     expect(combined.headers.get("content-security-policy")).toBe("default-src 'self'; frame-ancestors 'none'");
   });
 
+  it("makes browsers revalidate page HTML, and leaves other caching alone", async () => {
+    const page = createWorker(async () => new Response("page", { headers: { "content-type": "text/html; charset=utf-8" } }));
+    const html = await page.fetch(new Request("https://auth.lvh.me/sign-in"), env, ctx);
+    expect(html.headers.get("cache-control")).toBe("no-cache");
+
+    const chosen = createWorker(async () => new Response("page", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } }));
+    const kept = await chosen.fetch(new Request("https://auth.lvh.me/sign-in"), env, ctx);
+    expect(kept.headers.get("cache-control")).toBe("private, no-store");
+
+    const data = createWorker(async () => new Response("{}", { headers: { "content-type": "application/json" } }));
+    const json = await data.fetch(new Request("https://auth.lvh.me/sign-in"), env, ctx);
+    expect(json.headers.get("cache-control")).toBeNull();
+  });
+
   it("delegates hosted-auth and custom-host requests to Hono", async () => {
     const composed = createWorker(handler("start"), handler("hono"));
 
