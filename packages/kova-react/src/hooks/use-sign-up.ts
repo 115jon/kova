@@ -12,12 +12,11 @@
 
 import { useCallback, useState } from "react";
 import {
-  emailLinkCallbackUrl,
   resolveAbsoluteUrl,
   signUpNeedsVerification,
   unwrapAuthResult,
 } from "../auth-result";
-import { browserStorage, createPendingState } from "../auth-state";
+import { outboundEmailLinkCallback } from "../app-token";
 import { useKovaAuth } from "../context";
 import { extractRetryAfter } from "./use-rate-limit";
 
@@ -88,7 +87,7 @@ function is429(err: unknown): boolean {
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useSignUp(): UseSignUpReturn {
-  const { client, afterSignUpUrl, authUrl, publishableKey } = useKovaAuth();
+  const { client, afterSignUpUrl, authUrl, publishableKey, startAttempt } = useKovaAuth();
   const [isLoading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verificationPending, setVerificationPending] = useState(false);
@@ -106,13 +105,9 @@ export function useSignUp(): UseSignUpReturn {
   // The verification link is opened outside this page, so it returns through
   // the bounce with a fresh state (see emailLinkCallbackUrl).
   const verificationCallback = useCallback(
-    (callbackURL: string | undefined) => {
-      const dest = resolveAbsoluteUrl(authUrl, callbackURL ?? afterSignUpUrl);
-      return publishableKey
-        ? emailLinkCallbackUrl(authUrl, publishableKey, dest, createPendingState(browserStorage(), publishableKey))
-        : dest;
-    },
-    [authUrl, publishableKey, afterSignUpUrl],
+    (callbackURL: string | undefined) =>
+      outboundEmailLinkCallback(authUrl, publishableKey, resolveAbsoluteUrl(authUrl, callbackURL ?? afterSignUpUrl), startAttempt),
+    [authUrl, publishableKey, afterSignUpUrl, startAttempt],
   );
 
   const signUpEmail = useCallback(
@@ -120,6 +115,7 @@ export function useSignUp(): UseSignUpReturn {
       setLoading(true);
       setError(null);
       try {
+        const callbackURL = await verificationCallback(opts.callbackURL);
         const res = await unwrapAuthResult((hooks) =>
           client.signUp.email({
             email: opts.email,
@@ -127,7 +123,7 @@ export function useSignUp(): UseSignUpReturn {
             name: opts.name,
             // username is an optional plugin field — pass through if provided
             ...(opts.username ? { username: opts.username } : {}),
-            callbackURL: verificationCallback(opts.callbackURL),
+            callbackURL,
             fetchOptions: hooks,
           } as Parameters<typeof client.signUp.email>[0]),
         );
@@ -155,10 +151,11 @@ export function useSignUp(): UseSignUpReturn {
       setLoading(true);
       setError(null);
       try {
+        const callbackURL = await verificationCallback(opts.callbackURL);
         await unwrapAuthResult((hooks) =>
           client.sendVerificationEmail({
             email: opts.email,
-            callbackURL: verificationCallback(opts.callbackURL),
+            callbackURL,
             fetchOptions: hooks,
           }),
         );

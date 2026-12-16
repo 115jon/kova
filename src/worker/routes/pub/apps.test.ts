@@ -7,11 +7,27 @@ const sessionMayActForApp = vi.fn(async (_db: unknown, _sessionId: unknown, _app
 const resolveAppScopedSession = vi.fn(async (_db: unknown, _input: unknown) => ({ token: "app-token" }));
 
 vi.mock("../../auth", () => ({ createAuth: () => ({ api: { getSession } }) }));
-vi.mock("../../lib/app-session", () => ({
+vi.mock("../../lib/app-session", async (original) => ({
+  ...await original<typeof import("../../lib/app-session")>(),
   resolveAppScopedSession: (db: unknown, input: unknown) => resolveAppScopedSession(db, input),
   sessionMayActForApp: (db: unknown, sessionId: unknown, appId: unknown) => sessionMayActForApp(db, sessionId, appId),
 }));
 vi.mock("better-auth", () => ({ generateId: () => "generated" }));
+// exchange-code: the code and the session it names, as these tests set them.
+let transferResult: { sessionToken: string } | null = null;
+let codeSession: { body: { session: Record<string, unknown>; user: Record<string, unknown> }; fresh: boolean } | null | undefined;
+vi.mock("../../lib/auth-ticket", async (original) => ({
+  ...await original<typeof import("../../lib/auth-ticket")>(),
+  exchangeSessionTransferCode: async () => transferResult,
+}));
+vi.mock("../../lib/session-read", async (original) => {
+  const actual = await original<typeof import("../../lib/session-read")>();
+  return {
+    ...actual,
+    readAppBearerSession: (...args: Parameters<typeof actual.readAppBearerSession>) =>
+      codeSession === undefined ? actual.readAppBearerSession(...args) : Promise.resolve(codeSession),
+  };
+});
 vi.mock("../../applications", async (original) => ({
   ...await original<typeof import("../../applications")>(),
   getApplicationByPublishableKey: async () => application,
@@ -54,6 +70,8 @@ const post = (path: string, headers: Record<string, string> = {}) =>
   pubAppsRouter.request(`/pk_test${path}`, { method: "POST", headers }, env);
 
 beforeEach(() => {
+  transferResult = null;
+  codeSession = undefined;
   providerRows = [];
   policyFails = false;
   getSession.mockClear();
@@ -138,5 +156,34 @@ describe("GET /:pk/oauth/start provider policy", () => {
   it("fails closed when the provider policy cannot be read", async () => {
     policyFails = true;
     expect((await start("google")).status).toBe(503);
+  });
+});
+
+describe("POST /:pk/exchange-code", () => {
+  const exchange = () =>
+    pubAppsRouter.request("/pk_test/exchange-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://consumer.example" },
+      body: JSON.stringify({ code: "xfr_1" }),
+    }, env);
+  const sessionWith = (session: Record<string, unknown>) => ({ body: { session, user: { id: "user-1" } }, fresh: true });
+
+  it("answers 401 invalid_code, never a bogus id, when the session has no user id", async () => {
+    transferResult = { sessionToken: "app-token" };
+    for (const userId of [undefined, "", 42]) {
+      codeSession = sessionWith({ userId, expiresAt: Date.now() + 60_000 });
+      const response = await exchange();
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ error: "invalid_code" });
+    }
+  });
+
+  it("answers the token, user id and ISO expiry", async () => {
+    transferResult = { sessionToken: "app-token" };
+    const expiresAt = Date.UTC(2026, 11, 23);
+    codeSession = sessionWith({ userId: "user-1", expiresAt });
+    const response = await exchange();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sessionToken: "app-token", userId: "user-1", expiresAt: "2026-12-23T00:00:00.000Z" });
   });
 });

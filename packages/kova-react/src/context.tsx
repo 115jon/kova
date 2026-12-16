@@ -23,13 +23,22 @@ import {
 import { browserStorage, consumePendingState } from "./auth-state";
 import { createKovaAuthClient, type KovaAuthClient } from "./client";
 import { resolveAuthUrl } from "./key";
-import { readAuthSessionPayload, readConsentUrl, shouldMintAppSessionToken } from "./session-token";
+import { acceptMintedToken, credentialSignInFetch, exchangeTransferCode, requestSessionToken } from "./app-token";
+import {
+  readAuthSessionPayload,
+  readConsentUrl,
+  readMintedSessionToken,
+  shouldMintAppSessionToken,
+} from "./session-token";
 import { injectAppearanceVars } from "./styles/inject";
 import type {
   Appearance,
   AppearanceVariables,
   OAuthProvider,
+  KovaAttemptKind,
   KovaAuthConfig,
+  KovaTokenKind,
+  KovaTokenSource,
 } from "./types";
 
 // ── Default appearance variables ─────────────────────────────────────────────
@@ -146,6 +155,11 @@ export interface KovaAuthContextValue {
    * otherwise. `useAuth().requestConsent()` goes there and back.
    */
   consentUrl: string | null;
+  /**
+   * Announces an auth attempt to the app's `attemptStart`. Resolves to the
+   * attempt's signal, `false` when the app refused it, or undefined.
+   */
+  startAttempt: (kind: KovaAttemptKind, state?: string) => Promise<AbortSignal | false | undefined>;
 }
 
 const KovaAuthContext = createContext<KovaAuthContextValue | null>(null);
@@ -190,6 +204,8 @@ export function KovaAuthProvider({
   sessionOptions,
   initialSessionToken,
   onSessionTokenChange,
+  persist,
+  attemptStart,
   isPlatformAdmin = false,
   afterSignInUrl = "/",
   afterSignUpUrl = "/",
@@ -218,16 +234,27 @@ export function KovaAuthProvider({
   // When null (normal same-origin flow), the client is created without a Bearer
   // header. When set (after exchange-code on cross-origin OAuth return), the
   // client is recreated exactly once with the Authorization header injected.
+  // An app that owns persistence (`persist`) seeds the token itself.
+  const ownsPersistence = persist !== undefined;
   const [sessionToken, setSessionToken] = useState<string | null>(
-    () => initialSessionToken ?? readStoredSessionToken(publishableKey),
+    () => initialSessionToken ?? (ownsPersistence ? null : readStoredSessionToken(publishableKey)),
   );
+  // The app's callbacks, read at call time so inline functions do not restart
+  // effects or rebuild the client.
+  const onSessionTokenChangeRef = useRef(onSessionTokenChange);
+  onSessionTokenChangeRef.current = onSessionTokenChange;
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
+  const attemptStartRef = useRef(attemptStart);
+  attemptStartRef.current = attemptStart;
+
   const setPersistentSessionToken = useCallback(
-    (token: string | null) => {
-      writeStoredSessionToken(publishableKey, token);
+    (token: string | null, info?: KovaTokenSource) => {
+      if (!ownsPersistence) writeStoredSessionToken(publishableKey, token);
       setSessionToken(token);
-      onSessionTokenChange?.(token);
+      onSessionTokenChangeRef.current?.(token, info);
     },
-    [publishableKey, onSessionTokenChange],
+    [publishableKey, ownsPersistence],
   );
   const clearSessionToken = useCallback(
     () => setPersistentSessionToken(null),
@@ -239,6 +266,46 @@ export function KovaAuthProvider({
     setPersistentSessionToken(initialSessionToken);
   }, [initialSessionToken, setPersistentSessionToken]);
 
+  const startAttempt = useCallback(
+    async (kind: KovaAttemptKind, state?: string): Promise<AbortSignal | false | undefined> =>
+      (await attemptStartRef.current?.(kind, state)) ?? undefined,
+    [],
+  );
+
+  // Hands a mint or exchange answer to the app's `persist`, then adopts it.
+  const acceptMinted = useCallback(
+    (data: unknown, kind: KovaTokenKind, signal?: AbortSignal) =>
+      acceptMintedToken(data, kind, signal, persistRef.current, setPersistentSessionToken),
+    [setPersistentSessionToken],
+  );
+
+  // Signed in to Kova, but this app needs the user's consent first
+  // (the session-token mint answers 403 consent_required).
+  const [consentUrl, setConsentUrl] = useState<string | null>(null);
+
+  // Mints this browser's app token from its Kova session. `owner` is the
+  // attempt's signal (handed to persist); `cancel` only stops the request.
+  const mintSessionToken = useCallback(
+    async (kind: KovaTokenKind, owner?: AbortSignal, cancel?: AbortSignal): Promise<boolean> => {
+      if (!publishableKey) return false;
+      const data = await requestSessionToken(resolvedAuthUrl, publishableKey, [owner, cancel]);
+      if (await acceptMinted(data, kind, owner)) {
+        setConsentUrl(null);
+        return true;
+      }
+      if (!owner?.aborted) setConsentUrl(readConsentUrl(data));
+      return false;
+    },
+    [acceptMinted, publishableKey, resolvedAuthUrl],
+  );
+  const mintRef = useRef(mintSessionToken);
+  mintRef.current = mintSessionToken;
+
+  const signInFetch = useMemo(
+    () => credentialSignInFetch(startAttempt, (kind, owner) => mintRef.current(kind, owner)),
+    [startAttempt],
+  );
+
   // ── Auth client — recreated only when Bearer token changes ────────────────
   const client = useMemo(
     () =>
@@ -247,24 +314,19 @@ export function KovaAuthProvider({
         publishableKey,
         plugins,
         sessionOptions,
-        ...(sessionToken
-          ? {
-              fetchOptions: {
-                headers: { Authorization: `Bearer ${sessionToken}` },
-              },
-            }
-          : {}),
+        fetchOptions: {
+          ...(sessionToken ? { headers: { Authorization: `Bearer ${sessionToken}` } } : {}),
+          // With app-owned persistence, a credentials sign-in resolves only
+          // once the app token is minted and persisted (or refused).
+          ...(ownsPersistence ? { customFetchImpl: signInFetch } : {}),
+        },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [resolvedAuthUrl, publishableKey, sessionToken],
+    [resolvedAuthUrl, publishableKey, sessionToken, ownsPersistence],
   );
 
   // ── Single session subscription — shared across all hooks ────────────────
   const sessionResult = client.useSession();
-
-  // Signed in to Kova, but this app needs the user's consent first
-  // (the session-token mint answers 403 consent_required).
-  const [consentUrl, setConsentUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (
@@ -277,45 +339,20 @@ export function KovaAuthProvider({
       return;
     }
 
-    const pk = publishableKey;
-    if (!pk) return;
-
-    let cancelled = false;
-    void fetch(
-      `${resolvedAuthUrl}/api/pub/apps/${pk}/session-token`,
-      {
-        method: "POST",
-        credentials: "include",
-        headers: { "X-Publishable-Key": pk },
-      },
-    )
-      .then((r) =>
-        r.ok || r.status === 403
-          ? (r.json() as Promise<{ sessionToken?: string; error?: string; consentUrl?: string }>)
-          : null,
-      )
-      .then((data) => {
-        if (cancelled) return;
-        if (data?.sessionToken) {
-          setConsentUrl(null);
-          setPersistentSessionToken(data.sessionToken);
-        } else {
-          setConsentUrl(readConsentUrl(data));
-        }
-      })
+    const cancel = new AbortController();
+    void startAttempt("mint")
+      .then((owner) => (owner === false || cancel.signal.aborted ? false : mintSessionToken("mint", owner, cancel.signal)))
       .catch(() => {
         /* best-effort: normal sign-in still redirects if needed */
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => cancel.abort();
   }, [
+    mintSessionToken,
     publishableKey,
-    resolvedAuthUrl,
     sessionResult.isPending,
     sessionToken,
-    setPersistentSessionToken,
+    startAttempt,
   ]);
 
   const [authError, setAuthError] = useState<string | null>(null);
@@ -347,42 +384,38 @@ export function KovaAuthProvider({
       return;
     }
 
-    void fetch(
-      `${resolvedAuthUrl}/api/pub/apps/${publishableKey}/exchange-code`,
-      {
+    void (async () => {
+      const owner = await startAttempt("exchange", state);
+      if (owner === false) {
+        setAuthError("STATE_MISMATCH");
+        return;
+      }
+      const minted: { token?: string } = {};
+      const outcome = await exchangeTransferCode(resolvedAuthUrl, publishableKey, code, owner, async (data) => {
+        minted.token = readMintedSessionToken(data)?.sessionToken;
+        return acceptMinted(data, "exchange", owner);
+      });
+      if (outcome === "superseded") return;
+      if (outcome !== "ok") {
+        setAuthError(outcome);
+        return;
+      }
+      const token = minted.token;
+      // Register the user in app_user immediately with the Bearer token.
+      // The mount-time /me call fires before the token is ready and may fail
+      // cross-origin (SameSite=None cookie blocked). This call is the reliable
+      // fallback that runs as soon as we have a valid token.
+      void fetch(`${resolvedAuthUrl}/api/pub/apps/${publishableKey}/me`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Publishable-Key": publishableKey,
-        },
-        body: JSON.stringify({ code }),
-      },
-    )
-      .then((r) =>
-        r.ok ? (r.json() as Promise<{ sessionToken?: string }>) : null,
-      )
-      .then((data) => {
-        if (!data?.sessionToken) {
-          setAuthError("INVALID_CODE");
-          return;
-        }
-        setPersistentSessionToken(data.sessionToken);
-        // Register the user in app_user immediately with the Bearer token.
-        // The mount-time /me call fires before the token is ready and may fail
-        // cross-origin (SameSite=None cookie blocked). This call is the reliable
-        // fallback that runs as soon as we have a valid token.
-        void fetch(`${resolvedAuthUrl}/api/pub/apps/${publishableKey}/me`, {
-          method: "POST",
-          credentials: "include",
-          headers: { Authorization: `Bearer ${data.sessionToken}` },
-        }).catch(() => {
-          /* best-effort */
-        });
-      })
-      .catch(() => {
+        credentials: "include",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {
         /* best-effort */
       });
-  }, [resolvedAuthUrl, publishableKey, setPersistentSessionToken]); // intentionally run once on mount
+    })().catch(() => {
+      /* best-effort */
+    });
+  }, [resolvedAuthUrl, publishableKey, acceptMinted, startAttempt]); // intentionally run once on mount
 
   // A failed emailed link or provider sign-in returns here as ?kova_auth_error=CODE
   // (or ?error=oauth). Clean the URL like the code above, and keep the code for
@@ -536,6 +569,7 @@ export function KovaAuthProvider({
       clearSessionToken,
       hasBearerSession: sessionToken !== null,
       consentUrl,
+      startAttempt,
     }),
     [
       client,
@@ -557,6 +591,7 @@ export function KovaAuthProvider({
       clearSessionToken,
       sessionToken,
       consentUrl,
+      startAttempt,
     ],
   );
 

@@ -171,6 +171,10 @@ export function authErrorMessage(code: string): string {
       return "That link was already used. Sign in again.";
     case "OAUTH":
       return "Sign-in with that provider didn't finish. Try again.";
+    case "INVALID_CODE":
+      return "That sign-in expired before it finished. Sign in again.";
+    case "EXCHANGE_FAILED":
+      return "Sign-in couldn't reach the server to finish. Sign in again.";
     case "CONSENT_DENIED":
       return "You didn't allow this app to use your Kova account. Sign in again to choose differently.";
     default:

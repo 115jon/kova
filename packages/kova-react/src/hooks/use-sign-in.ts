@@ -23,13 +23,13 @@
 import { useCallback, useState } from "react";
 import {
   buildSdkOAuthStartUrl,
-  emailLinkCallbackUrl,
   resolveAbsoluteUrl,
   unwrapAuthResult,
 } from "../auth-result";
 import { browserStorage, createPendingState } from "../auth-state";
 import { useKovaAuth } from "../context";
 import { extractRetryAfter } from "./use-rate-limit";
+import { ATTEMPT_REFUSED, outboundEmailLinkCallback } from "../app-token";
 
 interface SignInEmailOpts {
   email: string;
@@ -139,7 +139,7 @@ function is429(err: unknown): boolean {
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useSignIn(): UseSignInReturn {
-  const { client, afterSignInUrl, authUrl, publishableKey } = useKovaAuth();
+  const { client, afterSignInUrl, authUrl, publishableKey, startAttempt } = useKovaAuth();
   const [isLoading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
@@ -209,9 +209,7 @@ export function useSignIn(): UseSignInReturn {
         // Emailed links open outside this page, so they return through the
         // bounce carrying a state this browser will recognise.
         const dest = resolveAbsoluteUrl(authUrl, opts.callbackURL ?? afterSignInUrl);
-        const callbackURL = publishableKey
-          ? emailLinkCallbackUrl(authUrl, publishableKey, dest, createPendingState(browserStorage(), publishableKey))
-          : dest;
+        const callbackURL = await outboundEmailLinkCallback(authUrl, publishableKey, dest, startAttempt);
         await unwrapAuthResult((hooks) =>
           (
             client as unknown as {
@@ -233,7 +231,7 @@ export function useSignIn(): UseSignInReturn {
         setRetryAfterSeconds(null);
       });
     },
-    [client, afterSignInUrl, authUrl, publishableKey, run],
+    [client, afterSignInUrl, authUrl, publishableKey, run, startAttempt],
   );
 
   const signInSocial = useCallback(
@@ -243,6 +241,7 @@ export function useSignIn(): UseSignInReturn {
         const errorCb = resolveAbsoluteUrl(authUrl, opts.errorCallbackURL ?? "/sign-in?error=oauth");
         if (publishableKey && typeof window !== "undefined") {
           const state = createPendingState(browserStorage(), publishableKey);
+          if ((await startAttempt("outbound", state)) === false) throw new Error(ATTEMPT_REFUSED);
           window.location.assign(
             buildSdkOAuthStartUrl(authUrl, publishableKey, opts.provider, callback, errorCb, state),
           );
@@ -259,7 +258,7 @@ export function useSignIn(): UseSignInReturn {
         setRetryAfterSeconds(null);
       });
     },
-    [client, afterSignInUrl, authUrl, publishableKey, run],
+    [client, afterSignInUrl, authUrl, publishableKey, run, startAttempt],
   );
 
   const signInPasskey = useCallback(

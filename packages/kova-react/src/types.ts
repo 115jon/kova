@@ -277,8 +277,30 @@ export interface KovaAuthConfig {
   /**
    * Called whenever the SDK stores or clears the current app-scoped bearer
    * token. Host apps can mirror the token into their own API fetch layer.
+   * `info` is set when the token was just minted or exchanged.
    */
-  onSessionTokenChange?: (token: string | null) => void;
+  onSessionTokenChange?: (token: string | null, info?: KovaTokenSource) => void;
+
+  /**
+   * App-owned storage for the bearer token. When set, the SDK never reads or
+   * writes localStorage: seed it with `initialSessionToken` and store each new
+   * token here. Resolve `false` to refuse the token (the SDK stays signed out).
+   * Sign-ins with credentials typed into the page resolve only after this has
+   * run.
+   */
+  persist?: (token: string, source: KovaTokenSource) => Promise<boolean> | boolean;
+
+  /**
+   * Called when an auth attempt starts: a mint, a code exchange, a credentials
+   * sign-in, a hosted or emailed sign-in leaving the page (`outbound`, with its
+   * `state`), or a sign-out. Return an AbortSignal that aborts when a newer
+   * attempt supersedes this one (its results are then dropped), `false` to
+   * refuse the attempt, or nothing. Lets an app serialize sign-ins across tabs.
+   */
+  attemptStart?: (
+    kind: KovaAttemptKind,
+    state?: string,
+  ) => Promise<AbortSignal | false | void> | AbortSignal | false | void;
 
   // ── UI ────────────────────────────────────────────────────────────────
   /** Global appearance overrides applied to all SDK components. */
@@ -494,3 +516,20 @@ export interface ProtectProps {
 
 // Required to use JSX without importing React in every file (React 17+ transform)
 import type React from "react";
+
+/** How the SDK got an app bearer token. */
+export type KovaTokenKind = "mint" | "exchange" | "credentials";
+
+/** An auth attempt `attemptStart` hears about. */
+export type KovaAttemptKind = KovaTokenKind | "outbound" | "signout";
+
+/** Where a new bearer token came from, passed to `persist` and `onSessionTokenChange`. */
+export interface KovaTokenSource {
+  kind: KovaTokenKind;
+  /** The attempt's signal from `attemptStart`, if it returned one. */
+  signal?: AbortSignal;
+  /** The user the token signs in. Absent from older servers. */
+  userId?: string;
+  /** ISO 8601 session expiry. It slides while used: a floor, not a deadline. Absent from older servers. */
+  expiresAt?: string;
+}

@@ -54,9 +54,12 @@ export interface ClientOptions {
 
   /**
    * Additional fetch options forwarded to every Better Auth request.
-   * `credentials: "include"` is always set.
+   * `credentials: "include"` is always set. `customFetchImpl` replaces
+   * `fetch` for those requests.
    */
-  fetchOptions?: RequestInit;
+  fetchOptions?: RequestInit & {
+    customFetchImpl?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+  };
 
   /** Better Auth session revalidation behavior. */
   sessionOptions?: {

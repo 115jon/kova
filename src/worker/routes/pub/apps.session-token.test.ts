@@ -249,3 +249,88 @@ describe("GET /api/auth/get-session with a publishable key and a cookie", () => 
     expect(await tokenFor(db, chromeA)).toBe(a?.session.token);
   });
 });
+
+describe("the mint endpoints say whose session it is and when it expires", () => {
+  const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  type Minted = { sessionToken: string; userId: string; expiresAt: string };
+
+  function memoryKv() {
+    const store = new Map<string, string>();
+    return {
+      get: async (key: string) => store.get(key) ?? null,
+      put: async (key: string, value: string) => void store.set(key, value),
+      delete: async (key: string) => void store.delete(key),
+    };
+  }
+
+  async function exchange(env: Env, code: string) {
+    const { pubAppsRouter } = await import("./apps");
+    return pubAppsRouter.request("/pk_test/exchange-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://meet.example" },
+      body: JSON.stringify({ code }),
+    }, env);
+  }
+
+  async function codeFor(env: Env, token: string) {
+    const { createSessionTransferCode } = await import("../../lib/auth-ticket");
+    return createSessionTransferCode(env.KV as never, token, "pk_test", "https://meet.example");
+  }
+
+  it("POST /session-token returns the user id and the app session's expiry, minted or reused", async () => {
+    const db = seeded();
+    const tab = db.browser("chrome_machine_a");
+
+    const before = Date.now();
+    const first = (await (await sessionToken(db, tab)).json()) as Minted;
+    expect(first).toEqual({ sessionToken: expect.any(String), userId: "user_1", expiresAt: expect.stringMatching(ISO) });
+    const expires = Date.parse(first.expiresAt);
+    expect(expires).toBeGreaterThan(before + 24 * HOUR);
+
+    const stored = db.sqlite.prepare("SELECT expiresAt FROM session WHERE token = ?").get(first.sessionToken) as { expiresAt: string };
+    const again = (await (await sessionToken(db, tab)).json()) as Minted;
+    expect(again).toEqual({ sessionToken: first.sessionToken, userId: "user_1", expiresAt: new Date(stored.expiresAt).toISOString() });
+  });
+
+  it("POST /session-token still answers 401, with no fields, for no session", async () => {
+    const db = seeded();
+    const response = await sessionToken(db, "no_such_browser");
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Not authenticated" });
+  });
+
+  it("POST /exchange-code returns the user id and expiry of the session the code carries", async () => {
+    const db = seeded();
+    const env = { ...db.env, KV: memoryKv() } as unknown as Env;
+    const token = await tokenFor(db, db.browser("chrome_machine_a", "user_2"));
+    const stored = db.sqlite.prepare("SELECT expiresAt FROM session WHERE token = ?").get(token) as { expiresAt: string };
+
+    const response = await exchange(env, await codeFor(env, token));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sessionToken: token, userId: "user_2", expiresAt: new Date(stored.expiresAt).toISOString() });
+  });
+
+  it("POST /exchange-code answers 401 for an unknown or reused code", async () => {
+    const db = seeded();
+    const env = { ...db.env, KV: memoryKv() } as unknown as Env;
+    const code = await codeFor(env, await tokenFor(db, db.browser("chrome_machine_a")));
+
+    expect((await exchange(env, "xfr_unknown")).status).toBe(401);
+    expect((await exchange(env, code)).status).toBe(200);
+    const reused = await exchange(env, code);
+    expect(reused.status).toBe(401);
+    expect(await reused.json()).toMatchObject({ error: "invalid_code" });
+  });
+
+  it("POST /exchange-code answers 401 when the session ended within the code's life", async () => {
+    const db = seeded();
+    const env = { ...db.env, KV: memoryKv() } as unknown as Env;
+    const token = await tokenFor(db, db.browser("chrome_machine_a"));
+    const code = await codeFor(env, token);
+    await revoke(db, token);
+
+    const response = await exchange(env, code);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: "invalid_code" });
+  });
+});
