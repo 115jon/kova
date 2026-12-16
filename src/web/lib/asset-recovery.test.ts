@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_RECOVERY_SCRIPT } from "./asset-recovery";
+import { ASSET_RECOVERY_SCRIPT, forgetSpentUrlValues } from "./asset-recovery";
 
 type Listener = (event: { target?: unknown; preventDefault?: () => void }) => void;
 
@@ -82,5 +82,33 @@ describe("asset recovery boot script", () => {
     p.fail("SCRIPT", "/assets/index-abc.js");
     expect(p.preloadError()).toBe(false);
     expect(p.timers).toHaveLength(0);
+  });
+});
+
+describe("forgetSpentUrlValues", () => {
+  function at(href: string) {
+    const calls: Array<{ state: unknown; url: string }> = [];
+    const win = {
+      location: { href } as Location,
+      history: { state: { __TSR_index: 3 }, replaceState: (state: unknown, _title: string, url: string) => calls.push({ state, url }) } as unknown as History,
+    };
+    return { win, calls };
+  }
+
+  it("takes a spent value out of the address bar, keeping the rest and the router's history state", () => {
+    const { win, calls } = at("https://auth.example/reset-password?pk=pk_1&token=spent&state=s#top");
+    forgetSpentUrlValues(["token"], win);
+    expect(calls).toEqual([{ state: { __TSR_index: 3 }, url: "/reset-password?pk=pk_1&state=s#top" }]);
+  });
+
+  it("leaves the URL alone when the value is not there", () => {
+    const { win, calls } = at("https://auth.example/reset-password?pk=pk_1");
+    forgetSpentUrlValues(["token"], win);
+    expect(calls).toEqual([]);
+  });
+
+  it("is what the recovery reload relies on: it reloads the URL as it stands", () => {
+    expect(ASSET_RECOVERY_SCRIPT).toContain("location.reload()");
+    expect(ASSET_RECOVERY_SCRIPT).not.toMatch(/location\.(assign|replace|href\s*=)/);
   });
 });

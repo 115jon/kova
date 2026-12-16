@@ -15,6 +15,11 @@
  * fails, or when Vite reports a failed dynamic import. It backs off (1 s, 2 s,
  * 3 s) and stops after three reloads in a minute, so a real outage shows the
  * page's own error instead of looping. Without sessionStorage it never reloads.
+ *
+ * A reload keeps the URL, so a one-time value that is still unused (a reset
+ * link's token on its first load) survives it. A page must take a value out of
+ * the URL once it is spent (forgetSpentUrlValues below), or the reload would
+ * send a used value again.
  */
 const RELOAD_KEY = "kova:asset-reload";
 
@@ -33,3 +38,21 @@ var u=el.src||el.href||"";
 if(u.indexOf("/assets/")!==-1)recover()},true);
 addEventListener("vite:preloadError",function(e){if(recover())e.preventDefault()})
 })()`;
+
+/**
+ * Removes one-time values from the address bar once they are spent, so the
+ * recovery reload above (or a manual one) never sends a used value again.
+ * Uses replaceState, keeping the router's history state and the page as it is.
+ * Every Kova page that reads a one-time value from its URL calls this when the
+ * value is used or refused.
+ */
+export function forgetSpentUrlValues(
+  names: readonly string[],
+  win: Pick<Window, "location" | "history"> = window,
+): void {
+  const url = new URL(win.location.href);
+  const before = url.search;
+  for (const name of names) url.searchParams.delete(name);
+  if (url.search === before) return;
+  win.history.replaceState(win.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
