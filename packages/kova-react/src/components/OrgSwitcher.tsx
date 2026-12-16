@@ -19,6 +19,7 @@ import { useOrganization } from "../hooks/use-organization";
 import type { OrgSwitcherProps, KovaOrganization } from "../types";
 import { BuildingIcon, CheckIcon, ChevronDownIcon, UserIcon } from "./icons";
 import { Skeleton } from "./ui";
+import { useKovaBaseStyles } from "../styles/inject";
 
 // ── Org logo / initials avatar ─────────────────────────────────────────────────
 
@@ -90,6 +91,7 @@ export function OrgSwitcher({
   appearance: instanceAppearance,
   className,
 }: OrgSwitcherProps) {
+  useKovaBaseStyles();
   const { client, appearance: providerAppearance } = useKovaAuth();
   const merged = mergeAppearance(providerAppearance, instanceAppearance);
   const el = merged.elements ?? {};

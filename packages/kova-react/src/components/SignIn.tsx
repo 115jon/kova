@@ -61,6 +61,7 @@ import {
   SubmitButton,
   Tabs,
 } from "./ui";
+import { useKovaBaseStyles } from "../styles/inject";
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
@@ -372,6 +373,7 @@ export function SignIn({
   appearance: instanceAppearance,
   className,
 }: SignInProps) {
+  useKovaBaseStyles();
   const {
     appearance: providerAppearance,
     afterSignInUrl: providerAfterSignIn,
