@@ -187,6 +187,18 @@ you abort when a newer attempt takes over, so the older one's token is
 dropped, or `false` to refuse the attempt. Use it to keep tabs from racing
 each other. Mints and code exchanges give up after 8 seconds.
 
+### Sign-in errors on return
+
+When a sign-in comes back to your app and cannot finish, `useKovaAuth().authError`
+holds a code, and `<SignIn />` shows its message (`authErrorMessage(code)`):
+
+| Code | Meaning |
+|------|---------|
+| `INVALID_CODE` | Kova refused the returned code: expired, already used, or its session ended. Sign in again. |
+| `EXCHANGE_FAILED` | The code exchange got no answer (8 s deadline, network or server error). The code may be spent: start a new sign-in, do not retry it. |
+| `STATE_MISMATCH` / `MISSING_STATE` | The sign-in was not started in this browser (or `attemptStart` refused the exchange). |
+| `OAUTH`, `CONSENT_DENIED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, … | A provider sign-in or emailed link failed on Kova's side. |
+
 ---
 
 ## Appearance API

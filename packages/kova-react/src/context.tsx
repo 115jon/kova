@@ -23,10 +23,8 @@ import {
 import { browserStorage, consumePendingState } from "./auth-state";
 import { createKovaAuthClient, type KovaAuthClient } from "./client";
 import { resolveAuthUrl } from "./key";
-import { acceptMintedToken, credentialSignInFetch, requestSessionToken } from "./app-token";
+import { acceptMintedToken, credentialSignInFetch, exchangeTransferCode, requestSessionToken } from "./app-token";
 import {
-  MINT_DEADLINE_MS,
-  deadlineSignal,
   readAuthSessionPayload,
   readConsentUrl,
   readMintedSessionToken,
@@ -392,29 +390,17 @@ export function KovaAuthProvider({
         setAuthError("STATE_MISMATCH");
         return;
       }
-      const deadline = deadlineSignal(MINT_DEADLINE_MS, owner);
-      let data: unknown = null;
-      try {
-        const r = await fetch(`${resolvedAuthUrl}/api/pub/apps/${publishableKey}/exchange-code`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Publishable-Key": publishableKey,
-          },
-          body: JSON.stringify({ code }),
-          signal: deadline.signal,
-        });
-        data = r.ok ? await r.json() : null;
-      } finally {
-        deadline.done();
-      }
-      // A newer attempt took over: its outcome, not this one's, is shown.
-      if (owner?.aborted) return;
-      if (!(await acceptMinted(data, "exchange", owner))) {
-        if (!owner?.aborted) setAuthError("INVALID_CODE");
+      const minted: { token?: string } = {};
+      const outcome = await exchangeTransferCode(resolvedAuthUrl, publishableKey, code, owner, async (data) => {
+        minted.token = readMintedSessionToken(data)?.sessionToken;
+        return acceptMinted(data, "exchange", owner);
+      });
+      if (outcome === "superseded") return;
+      if (outcome !== "ok") {
+        setAuthError(outcome);
         return;
       }
-      const token = readMintedSessionToken(data)!.sessionToken;
+      const token = minted.token;
       // Register the user in app_user immediately with the Bearer token.
       // The mount-time /me call fires before the token is ready and may fail
       // cross-origin (SameSite=None cookie blocked). This call is the reliable

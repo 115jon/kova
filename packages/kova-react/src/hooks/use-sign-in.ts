@@ -23,15 +23,13 @@
 import { useCallback, useState } from "react";
 import {
   buildSdkOAuthStartUrl,
-  emailLinkCallbackUrl,
   resolveAbsoluteUrl,
   unwrapAuthResult,
 } from "../auth-result";
 import { browserStorage, createPendingState } from "../auth-state";
 import { useKovaAuth } from "../context";
 import { extractRetryAfter } from "./use-rate-limit";
-
-const ATTEMPT_REFUSED = "This sign-in could not start. Please try again.";
+import { ATTEMPT_REFUSED, outboundEmailLinkCallback } from "../app-token";
 
 interface SignInEmailOpts {
   email: string;
@@ -211,9 +209,7 @@ export function useSignIn(): UseSignInReturn {
         // Emailed links open outside this page, so they return through the
         // bounce carrying a state this browser will recognise.
         const dest = resolveAbsoluteUrl(authUrl, opts.callbackURL ?? afterSignInUrl);
-        const state = publishableKey ? createPendingState(browserStorage(), publishableKey) : undefined;
-        if (state && (await startAttempt("outbound", state)) === false) throw new Error(ATTEMPT_REFUSED);
-        const callbackURL = publishableKey && state ? emailLinkCallbackUrl(authUrl, publishableKey, dest, state) : dest;
+        const callbackURL = await outboundEmailLinkCallback(authUrl, publishableKey, dest, startAttempt);
         await unwrapAuthResult((hooks) =>
           (
             client as unknown as {

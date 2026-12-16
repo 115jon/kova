@@ -148,6 +148,8 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage("STATE_MISMATCH")).toMatch(/different browser/);
     expect(authErrorMessage("MISSING_STATE")).toMatch(/wasn't started from this app/);
     expect(authErrorMessage("ALREADY_USED")).toMatch(/already used/);
+    expect(authErrorMessage("INVALID_CODE")).toMatch(/Sign in again/);
+    expect(authErrorMessage("EXCHANGE_FAILED")).toMatch(/couldn't reach the server/);
     expect(authErrorMessage("NO_SESSION")).toBe("Sign-in didn't finish. Try again.");
     expect(authErrorMessage("OAUTH_START_FAILED")).toBe("Sign-in didn't finish. Try again.");
     expect(authErrorMessage("oauth")).toMatch(/provider/);

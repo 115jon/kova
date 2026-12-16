@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { acceptMintedToken, credentialSignInFetch, requestSessionToken } from "./app-token";
+import { ATTEMPT_REFUSED, acceptMintedToken, credentialSignInFetch, exchangeTransferCode, outboundEmailLinkCallback, requestSessionToken } from "./app-token";
 import { MINT_DEADLINE_MS, deadlineSignal, isCredentialSignInUrl, readMintedSessionToken } from "./session-token";
 import type { KovaTokenSource } from "./types";
 
@@ -193,5 +193,72 @@ describe("credentialSignInFetch", () => {
       "https://auth.example/api/auth/sign-in/email",
     );
     expect(response.status).toBe(200);
+  });
+});
+
+describe("exchangeTransferCode", () => {
+  const accept = vi.fn(async (data: unknown) => readMintedSessionToken(data) !== null);
+  const run = (fetchImpl: Parameters<typeof exchangeTransferCode>[5], owner?: AbortSignal) =>
+    exchangeTransferCode("https://auth.example", "pk_test", "xfr_1", owner, accept, fetchImpl);
+
+  it("finishes with a token", async () => {
+    expect(await run(async () => json({ sessionToken: "t", userId: "u" }))).toBe("ok");
+    expect(accept).toHaveBeenCalledWith({ sessionToken: "t", userId: "u" });
+  });
+
+  it("reports a refused code as INVALID_CODE", async () => {
+    expect(await run(async () => json({ error: "invalid_code" }, 401))).toBe("INVALID_CODE");
+  });
+
+  it("reports a request that never answers as EXCHANGE_FAILED after the deadline", async () => {
+    vi.useFakeTimers();
+    const pending = run(hangingFetch);
+    await vi.advanceTimersByTimeAsync(MINT_DEADLINE_MS);
+    expect(await pending).toBe("EXCHANGE_FAILED");
+  });
+
+  it("reports a network error or a server error as EXCHANGE_FAILED", async () => {
+    expect(await run(async () => { throw new TypeError("Failed to fetch"); })).toBe("EXCHANGE_FAILED");
+    expect(await run(async () => json({ error: "boom" }, 503))).toBe("EXCHANGE_FAILED");
+  });
+
+  it("reports nothing for a superseded attempt", async () => {
+    const owner = new AbortController();
+    const pending = run(hangingFetch, owner.signal);
+    owner.abort();
+    expect(await pending).toBe("superseded");
+
+    const late = new AbortController();
+    expect(await run(async () => (late.abort(), json({ sessionToken: "t" })), late.signal)).toBe("superseded");
+  });
+});
+
+describe("outboundEmailLinkCallback", () => {
+  function memoryStorage(): Storage {
+    const map = new Map<string, string>();
+    return {
+      get length() { return map.size; },
+      clear: () => map.clear(),
+      getItem: (k) => map.get(k) ?? null,
+      key: (i) => [...map.keys()][i] ?? null,
+      removeItem: (k) => void map.delete(k),
+      setItem: (k, v) => void map.set(k, v),
+    };
+  }
+
+  it("announces the outbound attempt with the state the link carries (sign-up verification, magic link)", async () => {
+    const startAttempt = vi.fn(async (_kind: string, _state?: string) => undefined);
+    const url = new URL(await outboundEmailLinkCallback("https://auth.example", "pk_test", "https://app.example/done", startAttempt, memoryStorage()));
+    expect(startAttempt).toHaveBeenCalledWith("outbound", expect.any(String));
+    const state = startAttempt.mock.calls[0]![1];
+    expect(url.searchParams.get("state")).toBe(state);
+  });
+
+  it("refuses when the app refuses, and passes through without a key", async () => {
+    await expect(outboundEmailLinkCallback("https://auth.example", "pk_test", "https://app.example/done", async () => false, memoryStorage()))
+      .rejects.toThrow(ATTEMPT_REFUSED);
+    const startAttempt = vi.fn(async () => undefined);
+    expect(await outboundEmailLinkCallback("https://auth.example", undefined, "https://app.example/done", startAttempt, null)).toBe("https://app.example/done");
+    expect(startAttempt).not.toHaveBeenCalled();
   });
 });

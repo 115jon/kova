@@ -4,8 +4,15 @@
  * so the provider stays thin and these run in tests without a DOM.
  */
 
+import { emailLinkCallbackUrl } from "./auth-result";
+import { browserStorage, createPendingState } from "./auth-state";
 import { MINT_DEADLINE_MS, deadlineSignal, isCredentialSignInUrl, readMintedSessionToken } from "./session-token";
-import type { KovaTokenKind, KovaTokenSource } from "./types";
+import type { KovaAttemptKind, KovaTokenKind, KovaTokenSource } from "./types";
+
+type StartAttempt = (kind: KovaAttemptKind, state?: string) => Promise<AbortSignal | false | undefined>;
+
+/** Thrown when the app's `attemptStart` refuses a sign-in that would leave the page. */
+export const ATTEMPT_REFUSED = "This sign-in could not start. Please try again.";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -83,4 +90,59 @@ export function credentialSignInFetch(
     if (!body?.twoFactorRedirect) await mint("credentials", owner ?? undefined).catch(() => false);
     return response;
   };
+}
+
+/**
+ * callbackURL for an emailed link (magic link, sign-up verification). With a
+ * publishable key it records a pending state, announces the outbound attempt,
+ * and returns through the bounce. Throws ATTEMPT_REFUSED when the app refuses.
+ */
+export async function outboundEmailLinkCallback(
+  authUrl: string,
+  publishableKey: string | undefined,
+  dest: string,
+  startAttempt: StartAttempt,
+  storage: Storage | null = browserStorage(),
+): Promise<string> {
+  if (!publishableKey) return dest;
+  const state = createPendingState(storage, publishableKey);
+  if ((await startAttempt("outbound", state)) === false) throw new Error(ATTEMPT_REFUSED);
+  return emailLinkCallbackUrl(authUrl, publishableKey, dest, state);
+}
+
+/**
+ * How a transfer-code exchange ended. `INVALID_CODE`: Kova refused the code.
+ * `EXCHANGE_FAILED`: no answer (deadline, network, server error); the code may
+ * already be spent, so start a new sign-in rather than retry it. `superseded`:
+ * a newer attempt took over, so nothing should be shown.
+ */
+export type ExchangeOutcome = "ok" | "INVALID_CODE" | "EXCHANGE_FAILED" | "superseded";
+
+export async function exchangeTransferCode(
+  authUrl: string,
+  publishableKey: string,
+  code: string,
+  owner: AbortSignal | undefined,
+  accept: (data: unknown) => Promise<boolean>,
+  fetchImpl: Fetch = fetch,
+): Promise<ExchangeOutcome> {
+  const deadline = deadlineSignal(MINT_DEADLINE_MS, owner);
+  let data: unknown;
+  try {
+    const r = await fetchImpl(`${authUrl}/api/pub/apps/${publishableKey}/exchange-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Publishable-Key": publishableKey },
+      body: JSON.stringify({ code }),
+      signal: deadline.signal,
+    });
+    if (r.status >= 500) return owner?.aborted ? "superseded" : "EXCHANGE_FAILED";
+    data = r.ok ? await r.json() : null;
+  } catch {
+    return owner?.aborted ? "superseded" : "EXCHANGE_FAILED";
+  } finally {
+    deadline.done();
+  }
+  if (owner?.aborted) return "superseded";
+  if (await accept(data)) return "ok";
+  return owner?.aborted ? "superseded" : "INVALID_CODE";
 }
