@@ -6,6 +6,7 @@ import { PendingButton } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { validatePassword } from "@/lib/password";
 import { buildAuthPagePath, validateResetPasswordSearch } from "@/lib/sign-in-redirect";
+import { forgetSpentUrlValues } from "@/lib/asset-recovery";
 
 export const Route = createFileRoute("/reset-password")({
   validateSearch: validateResetPasswordSearch,
@@ -47,8 +48,14 @@ function ResetPasswordPage() {
               token={token}
               signInHref={pk && !redirect_url ? undefined : signInHref}
               done={done}
-              onDone={() => setDone(true)}
-              onExpired={() => setExpired(true)}
+              onDone={() => {
+                forgetSpentUrlValues(["token"]);
+                setDone(true);
+              }}
+              onExpired={() => {
+                forgetSpentUrlValues(["token"]);
+                setExpired(true);
+              }}
             />
           ) : (
             <RequestForm context={context} notice={expired || error ? EXPIRED : ""} />

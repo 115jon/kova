@@ -7,6 +7,7 @@ import { KovaLogo } from "@/components/KovaLogo";
 import { multiSession, organization, signOut, useActiveOrganization, useListOrganizations, useSession } from "@/lib/auth-client";
 import { queryClient } from "@/lib/query-client";
 import { useSearchShortcut } from "@/lib/shortcut";
+import { ASSET_RECOVERY_SCRIPT } from "@/lib/asset-recovery";
 import { setThemePreference, THEME_BOOT_SCRIPT, THEME_OPTIONS, useTheme, type ThemePreference } from "@/lib/theme";
 import { createRootRoute, HeadContent, Link, Outlet, Scripts, useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -925,6 +926,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        {/* Before any module: reloads if a deploy left this page's build files missing. */}
+        <script dangerouslySetInnerHTML={{ __html: ASSET_RECOVERY_SCRIPT }} />
         <HeadContent />
       </head>
       <body>

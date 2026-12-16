@@ -320,9 +320,16 @@ function timingRequested(request: Request, secret: string | undefined): boolean 
  * Kova's own pages are never framed: the consent page, settings and the
  * dashboard act on the signed-in session, so a framing site could trick a
  * click (the session cookie is SameSite=None).
+ *
+ * Their HTML is also never reused without asking the server: it names the
+ * current build's hashed files, which a deploy removes (see
+ * src/web/lib/asset-recovery.ts).
  */
 export function withoutFraming(response: Response): Response {
   const headers = new Headers(response.headers);
+  if (!headers.has("Cache-Control") && headers.get("Content-Type")?.startsWith("text/html")) {
+    headers.set("Cache-Control", "no-cache");
+  }
   headers.set("X-Frame-Options", "DENY");
   const csp = headers.get("Content-Security-Policy");
   if (!csp) headers.set("Content-Security-Policy", "frame-ancestors 'none'");
