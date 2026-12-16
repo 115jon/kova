@@ -13,7 +13,7 @@ const session = {
 const getSession = vi.fn(async () => session);
 const insertAppScopedSession = vi.fn(async (_db: unknown, _input: unknown) => undefined);
 const sessionMayActForApp = vi.fn(async (_db: unknown, _sessionId: unknown, _appId: unknown) => true);
-const createAuthTicket = vi.fn(async (_kv: unknown, _payload: unknown) => "ticket_https");
+const createAuthTicket = vi.fn(async (_db: unknown, _payload: unknown) => "ticket_https");
 const createSessionTransferCode = vi.fn(async (_db: unknown, _input: unknown) => "xfr_native");
 
 vi.mock("../auth", () => ({
@@ -27,7 +27,7 @@ vi.mock("../lib/app-session", () => ({
 }));
 
 vi.mock("../lib/auth-ticket", () => ({
-  createAuthTicket: (kv: unknown, payload: unknown) => createAuthTicket(kv, payload),
+  createAuthTicket: (db: unknown, payload: unknown) => createAuthTicket(db, payload),
   createSessionTransferCode: (db: unknown, input: unknown) => createSessionTransferCode(db, input),
   exchangeAuthTicket: vi.fn(),
 }));

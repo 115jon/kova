@@ -8,28 +8,28 @@
  *       POST /api/hosted/create-ticket
  *       Headers: Cookie: (subdomain session cookie)
  *       Body: { redirect_uri, state }
- *  3. Worker creates a ticket (random 256-bit code), stores in KV (60s TTL),
- *     and returns { ticketCode }
+ *  3. Worker creates a ticket (random 256-bit code), records its hash in D1
+ *     (60s expiry), and returns { ticketCode }
  *  4. Hosted page redirects browser to:
  *       {redirect_uri}?code={ticketCode}&state={state}
  *  5. App backend calls:
  *       POST /api/hosted/exchange-ticket
  *       Headers: Authorization: Bearer {sk_dev_...}
  *       Body: { code, redirect_uri }
- *  6. Worker validates the secret key, retrieves + DELETES the ticket from KV,
- *     validates redirect_uri matches what was stored, returns { userId, user }
+ *  6. Worker validates the secret key, then claims the ticket in one atomic
+ *     D1 delete that also checks app and redirect_uri, returns { userId, user }
  *
  * ## Security properties
  *
- *  - Tickets are 256-bit random values (Web Crypto) — not guessable
- *  - Single-use: deleted from KV on first exchange (replay protection)
- *  - Short TTL: 60-second hard expiry in KV (race window protection)
+ *  - Tickets are 256-bit random values (Web Crypto) — not guessable; only
+ *    their SHA-256 is stored
+ *  - Single-use: exchange is one atomic DELETE … RETURNING, so of any number
+ *    of concurrent exchanges exactly one gets the row
+ *  - Short TTL: 60-second hard expiry, checked in the same statement
  *  - redirect_uri binding: stored in ticket, verified on exchange (open-redirect protection)
  *  - appId binding: ticket only exchangeable by the owning application's secret key
- *  - KV is never committed to D1 — no persistence after exchange/expiry
+ *  - Expired rows are swept on each insert
  */
-
-import type { KVNamespace } from "@cloudflare/workers-types";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -42,8 +42,6 @@ export interface AuthTicketPayload {
   appId: string;
   /** The exact redirect_uri the app provided when initiating the flow */
   redirectUri: string;
-  /** Unix timestamp (ms) when the ticket was created, for audit purposes */
-  issuedAt: number;
 }
 
 export interface ExchangeTicketResult {
@@ -77,13 +75,10 @@ export interface ExchangeTransferResult {
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-/** KV TTL for auth tickets (seconds). 60s is deliberately short — use it fast. */
-const TICKET_TTL_SECONDS = 60;
+/** How long an auth ticket can be exchanged (ms). 60s is deliberately short — use it fast. */
+const TICKET_TTL_MS = 60_000;
 /** How long a session transfer code can be exchanged (ms). */
 const TRANSFER_TTL_MS = 60_000;
-
-/** KV key prefix for tickets. `ticket:{code}` */
-const TICKET_KEY_PREFIX = "ticket:";
 
 // ── Ticket generator ───────────────────────────────────────────────────────────
 
@@ -102,101 +97,67 @@ function generateTicketCode(): string {
   return `ticket_${b64}`;
 }
 
-// ── KV key helpers ─────────────────────────────────────────────────────────────
-
-function ticketKey(code: string): string {
-  return `${TICKET_KEY_PREFIX}${code}`;
-}
-
 // ── Public API ─────────────────────────────────────────────────────────────────
 
 /**
- * Creates an auth ticket and stores it in KV.
+ * Creates an auth ticket and records it in D1 (only its hash). The same write
+ * sweeps expired tickets.
  *
- * @param kv          - KV namespace binding
- * @param payload     - Ticket contents (userId, sessionId, appId, redirectUri)
+ * @param payload - Ticket contents (userId, sessionId, appId, redirectUri)
  * @returns The opaque ticket code to pass back to the client in a redirect
- *
- * @throws Never — errors are surfaced as `null` return from `exchangeAuthTicket`
  */
 export async function createAuthTicket(
-  kv: KVNamespace,
-  payload: Omit<AuthTicketPayload, "issuedAt">
+  db: D1Database,
+  payload: AuthTicketPayload,
+  now = Date.now(),
 ): Promise<string> {
   const code = generateTicketCode();
-  const stored: AuthTicketPayload = {
-    ...payload,
-    issuedAt: Date.now(),
-  };
-
-  await kv.put(ticketKey(code), JSON.stringify(stored), {
-    expirationTtl: TICKET_TTL_SECONDS,
-  });
-
+  await db.batch([
+    db.prepare("DELETE FROM auth_ticket WHERE expires_at <= ?").bind(now),
+    db
+      .prepare(
+        `INSERT INTO auth_ticket (code_hash, app_id, redirect_uri, user_id, session_id, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        await codeHash(code),
+        payload.appId,
+        payload.redirectUri,
+        payload.userId,
+        payload.sessionId,
+        now + TICKET_TTL_MS,
+      ),
+  ]);
   return code;
 }
 
 /**
- * Exchanges an auth ticket code for the stored payload.
+ * Claims an auth ticket: one atomic DELETE … RETURNING, so a ticket is
+ * exchanged at most once however many requests race for it. A ticket for
+ * another app or redirect_uri, or past its expiry, matches nothing and is left
+ * as it is.
  *
- * The ticket is **deleted from KV atomically** — subsequent calls with the
- * same code will fail (single-use guarantee).
- *
- * Callers MUST validate:
- *  - The returned `appId` matches the calling application's ID (verified via secret key)
- *  - The returned `redirectUri` matches the `redirect_uri` in their exchange request
- *
- * @param kv          - KV namespace binding
  * @param code        - The ticket code from the redirect query parameter
  * @param appId       - The application ID derived from the secret key (pre-validated by caller)
  * @param redirectUri - The redirect_uri the app is claiming — must match stored value
- * @returns The ticket payload, or null if invalid/expired/mismatched
+ * @returns The ticket's user and session, or null if invalid/used/expired/mismatched
  */
 export async function exchangeAuthTicket(
-  kv: KVNamespace,
+  db: D1Database,
   code: string,
   appId: string,
-  redirectUri: string
+  redirectUri: string,
+  now = Date.now(),
 ): Promise<ExchangeTicketResult | null> {
-  const key = ticketKey(code);
-
-  // Read the ticket
-  const raw = await kv.get(key).catch(() => null);
-  if (!raw) return null; // Expired, already exchanged, or never existed
-
-  let payload: AuthTicketPayload;
-  try {
-    payload = JSON.parse(raw) as AuthTicketPayload;
-  } catch {
-    // Corrupt KV entry — delete and reject
-    kv.delete(key).catch(() => { });
-    return null;
-  }
-
-  // Delete immediately — single-use guarantee (fire-and-forget is acceptable
-  // here because even if the delete fails the TTL will expire it within 60s)
-  kv.delete(key).catch(() => { });
-
-  // ── Validate ──────────────────────────────────────────────────────────────
-
-  // 1. App binding — ticket must belong to the claiming application
-  if (payload.appId !== appId) return null;
-
-  // 2. Redirect URI binding — must match exactly what was stored
-  //    (prevents the calling app from redirecting to a different URI than declared)
-  if (payload.redirectUri !== redirectUri) return null;
-
-  // 3. Expiry double-check (KV TTL is the primary guard; this is belt-and-suspenders)
-  const age = Date.now() - payload.issuedAt;
-  if (age > TICKET_TTL_SECONDS * 1000 + 5000) {
-    // Shouldn't happen if KV TTL is set correctly, but enforce defensively
-    return null;
-  }
-
-  return {
-    userId: payload.userId,
-    sessionId: payload.sessionId,
-  };
+  const row = await db
+    .prepare(
+      `DELETE FROM auth_ticket
+       WHERE code_hash = ? AND app_id = ? AND redirect_uri = ? AND expires_at > ?
+       RETURNING user_id, session_id`,
+    )
+    .bind(await codeHash(code), appId, redirectUri, now)
+    .first<{ user_id: string; session_id: string }>();
+  return row ? { userId: row.user_id, sessionId: row.session_id } : null;
 }
 
 // ── Session Transfer Code API ──────────────────────────────────────────────────
@@ -232,7 +193,7 @@ export async function createSessionTransferCode(
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        await transferCodeHash(code),
+        await codeHash(code),
         input.appId,
         input.sessionToken,
         anyOrigin ? input.expectedOrigin : (webOrigin(input.expectedOrigin) ?? input.expectedOrigin),
@@ -267,12 +228,12 @@ export async function exchangeSessionTransferCode(
        WHERE code_hash = ? AND app_id = ? AND expires_at > ? AND (any_origin = 1 OR expected_origin = ?)
        RETURNING session_token`,
     )
-    .bind(await transferCodeHash(code), appId, now, webOrigin(origin))
+    .bind(await codeHash(code), appId, now, webOrigin(origin))
     .first<{ session_token: string }>();
   return row ? { sessionToken: row.session_token } : null;
 }
 
-async function transferCodeHash(code: string): Promise<string> {
+async function codeHash(code: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

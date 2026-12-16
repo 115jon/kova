@@ -5,6 +5,7 @@ import { makeSignature } from "better-auth/crypto";
 import type { Application } from "../applications";
 import { decodeOAuthCtx, encodeOAuthCtx, handleOAuthBounce, handleOAuthStart } from "./oauth-bounce";
 import { hostedAuthRouter } from "./hosted-auth";
+import { memoryD1, migrationSql } from "../test-support/d1";
 
 const secret = "test-oauth-context-signing-secret";
 const context = { slug: "test-app", appId: "app-1", redirect_uri: "", state: "" };
@@ -45,16 +46,22 @@ const application: Application = {
 let providerRows: Array<{ provider: string; enabled: number }> = [];
 let databaseFails = false;
 function environment() {
+  const { db: codes } = memoryD1((sqlite) => {
+    sqlite.exec(migrationSql("0036_session_transfer_code.sql"));
+    sqlite.exec(migrationSql("0037_auth_ticket.sql"));
+  });
   const values = new Map<string, string>();
   return {
     AUTH_URL: "https://auth.example", BETTER_AUTH_SECRET: secret,
     GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-client-secret",
-    DB: { prepare: () => ({ bind: () => ({ all: async () => {
-      if (databaseFails) throw new Error("database unavailable");
-      return { results: providerRows, success: true };
-    } }) }),
-    // Transfer codes are written in one batch (lib/auth-ticket).
-    batch: async (statements: unknown[]) => statements.map(() => ({ success: true })) },
+    DB: {
+      // Tickets and transfer codes (lib/auth-ticket) live in a real in-memory D1.
+      prepare: (sql: string) => /auth_ticket|session_transfer_code/.test(sql) ? codes.prepare(sql) : { bind: () => ({ all: async () => {
+        if (databaseFails) throw new Error("database unavailable");
+        return { results: providerRows, success: true };
+      } }) },
+      batch: (statements: Parameters<D1Database["batch"]>[0]) => codes.batch(statements),
+    },
     KV: {
       get: async (key: string) => values.get(key) ?? null,
       put: async (key: string, value: string) => { values.set(key, value); },

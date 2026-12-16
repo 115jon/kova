@@ -25,7 +25,7 @@
  *
  *   4. This handler (on the MAIN domain):
  *        a. Reads the session from the main domain cookie (OAuth just set it)
- *        b. Creates a short-lived auth ticket (60s, single-use) in KV
+ *        b. Creates a short-lived auth ticket (60s, single-use) in D1
  *        c. Redirects the browser to:
  *             https://{slug}.auth.lvh.me/oauth-complete?ticket=xxx&redirect_uri=yyy&state=zzz
  *
@@ -334,7 +334,7 @@ export async function handleOAuthBounce(
   }
 
   // Issue a short-lived ticket the subdomain will exchange for its own session
-  const ticket = await createAuthTicket(c.env.KV, {
+  const ticket = await createAuthTicket(c.env.DB, {
     userId: session.user.id,
     sessionId: session.session.id,
     appId: app.id,
