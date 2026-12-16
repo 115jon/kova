@@ -631,14 +631,15 @@ pubAppsRouter.post("/:pk/exchange-code", async (c) => {
   // The session can end in the code's 60s life (signed out, banned). The read
   // also warms the session cache for the get-session that follows.
   const session = await readAppBearerSession(c.env.DB, result.sessionToken, app.id);
-  if (!session) {
+  const userId = session?.body.session["userId"];
+  if (typeof userId !== "string" || !userId) {
     return Response.json(
       { error: "invalid_code", message: "The transfer code is invalid, expired, or already used." },
       { status: 401 }
     );
   }
 
-  return Response.json(mintedSession(result.sessionToken, String(session.body.session["userId"]), session.body.session["expiresAt"]));
+  return Response.json(mintedSession(result.sessionToken, userId, session!.body.session["expiresAt"]));
 });
 
 // ── Device-code sign-in (public client) ───────────────────────────────────────
