@@ -86,6 +86,22 @@ export function SignUpPage() {
 }
 ```
 
+#### Loading the forms on demand
+
+`SignIn`, `SignUp` and `UserSecurity` also have their own entries:
+`@115jon/kova-react/sign-in`, `@115jon/kova-react/sign-up` and
+`@115jon/kova-react/user-security`. Import one lazily, and its code stays out of
+your app's first bundle until the page that shows it loads. The provider and
+hooks still come from `@115jon/kova-react`, and the components use that same
+provider. A static import of the same component from `@115jon/kova-react`
+anywhere in the app puts it back in the first bundle.
+
+```tsx
+import { lazy } from "react";
+
+const SignIn = lazy(() => import("@115jon/kova-react/sign-in").then((m) => ({ default: m.SignIn })));
+```
+
 ### 3. Add a user button to your nav
 
 ```tsx

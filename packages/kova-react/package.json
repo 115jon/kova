@@ -29,6 +29,21 @@
       "types": "./dist/device.d.ts",
       "import": "./dist/device.js",
       "require": "./dist/device.cjs"
+    },
+    "./sign-in": {
+      "types": "./dist/sign-in.d.ts",
+      "import": "./dist/sign-in.js",
+      "require": "./dist/sign-in.cjs"
+    },
+    "./sign-up": {
+      "types": "./dist/sign-up.d.ts",
+      "import": "./dist/sign-up.js",
+      "require": "./dist/sign-up.cjs"
+    },
+    "./user-security": {
+      "types": "./dist/user-security.d.ts",
+      "import": "./dist/user-security.js",
+      "require": "./dist/user-security.cjs"
     }
   },
   "main": "./dist/index.cjs",
