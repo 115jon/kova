@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/115jon/kova/compare/kova-react-v1.5.0...kova-react-v1.6.0) (2026-12-17)
+
+
+### Features
+
+* **sdk:** ✨ add lazy entries for sign-in, sign-up and user-security ([6d1b0cc](https://github.com/115jon/kova/commit/6d1b0cc69fd705feca6b355806125c3da757066d))
+
 ## [1.5.0](https://github.com/115jon/kova/compare/kova-react-v1.4.0...kova-react-v1.5.0) (2026-12-16)
 
 
