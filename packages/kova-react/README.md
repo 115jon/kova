@@ -164,13 +164,16 @@ form counts as consent. Apps the platform runs itself (first-party) skip it.
 to Kova and to other apps. It then goes to `afterSignOutUrl`; `signOut(false)`
 stays on the page.
 
-When someone signs in with another account over the current one, the provider
-ends the replaced account's app session on Kova once the new token is in place.
-It does so only when it knows both accounts and they differ: the same account
-signing in again keeps its old token (other tabs may still use it), and the
-revoke presents only the old token, so it never ends the new session. Tokens
-your app switches through `initialSessionToken` are never revoked. An app that
-drops a token on its own can end it with `revokeSessionToken({ publishableKey, token })`.
+When a sign-in replaces the token the provider holds, the provider asks Kova to
+end the replaced session once the new token is in place. Kova decides: it ends
+the old session only when it belongs to a different user, so the same account
+signing in again keeps its old token (other tabs may still use it), and an
+unknown, expired or other app's token is ignored. The request is authorized by
+the new token and never ends it. Tokens your app switches through
+`initialSessionToken` are never revoked. An app that manages tokens outside the
+provider can make the same request with
+`revokeSupersededSession({ publishableKey, token, previous })`, or end a token
+it drops with `revokeSessionToken({ publishableKey, token })`.
 
 ```tsx
 import { useUser } from "@115jon/kova-react";

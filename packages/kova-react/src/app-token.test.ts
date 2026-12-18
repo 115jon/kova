@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATTEMPT_REFUSED, acceptMintedToken, adoptReplacing, credentialSignInFetch, exchangeTransferCode, outboundEmailLinkCallback, requestSessionToken, revokeSessionToken } from "./app-token";
+import { ATTEMPT_REFUSED, acceptMintedToken, credentialSignInFetch, exchangeTransferCode, outboundEmailLinkCallback, requestSessionToken, revokeSessionToken, revokeSupersededSession } from "./app-token";
 import { MINT_DEADLINE_MS, deadlineSignal, isCredentialSignInUrl, readMintedSessionToken } from "./session-token";
 import type { KovaTokenSource } from "./types";
 
@@ -283,35 +283,30 @@ describe("revokeSessionToken", () => {
   });
 });
 
-describe("adoptReplacing", () => {
-  const held = (token: string | null, userId: string | null) => ({ token, userId });
-
-  it("adopts the new token first, then revokes exactly the old token of a different account", () => {
-    const steps: string[] = [];
-    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B", userId: "u_B" }, () => steps.push("adopt"), (token) => steps.push(`revoke ${token}`));
-    expect(steps).toEqual(["adopt", "revoke tok_A"]);
+describe("revokeSupersededSession", () => {
+  it("asks Kova, as the new token, to end the token it replaced", async () => {
+    const fetchImpl = vi.fn(async () => json({ ok: true, result: "revoked" }));
+    await expect(revokeSupersededSession({ publishableKey: "pk_test", token: "tok_B", previous: "tok_A", authUrl: "https://auth.example/", fetchImpl }))
+      .resolves.toBe("revoked");
+    expect(fetchImpl).toHaveBeenCalledWith("https://auth.example/api/pub/apps/pk_test/revoke-superseded", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok_B", "Content-Type": "application/json" },
+      body: JSON.stringify({ previous: "tok_A" }),
+      keepalive: true,
+    });
   });
 
-  it("keeps the old token when the same account gets a new one: other tabs may still use it", () => {
-    const revoke = vi.fn();
-    adoptReplacing(held("tok_A1", "u_A"), { token: "tok_A2", userId: "u_A" }, () => {}, revoke);
-    expect(revoke).not.toHaveBeenCalled();
+  it("sends nothing when the token did not change", async () => {
+    const fetchImpl = vi.fn(async () => json({ ok: true }));
+    await expect(revokeSupersededSession({ publishableKey: "pk_test", token: "tok_A", previous: "tok_A", authUrl: "https://a", fetchImpl }))
+      .resolves.toBe("same_token");
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("revokes nothing when either account is unknown", () => {
-    const revoke = vi.fn();
-    adoptReplacing(held("tok_A", null), { token: "tok_B", userId: "u_B" }, () => {}, revoke);
-    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B" }, () => {}, revoke);
-    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B", userId: undefined }, () => {}, revoke);
-    expect(revoke).not.toHaveBeenCalled();
-  });
-
-  it("never revokes the token it adopts, or anything when there was no token", () => {
-    const revoke = vi.fn();
-    const adopt = vi.fn();
-    adoptReplacing(held("tok_A", "u_A"), { token: "tok_A", userId: "u_B" }, adopt, revoke);
-    adoptReplacing(held(null, null), { token: "tok_B", userId: "u_B" }, adopt, revoke);
-    expect(adopt).toHaveBeenCalledTimes(2);
-    expect(revoke).not.toHaveBeenCalled();
+  it("resolves null instead of throwing when the request fails", async () => {
+    const o = { publishableKey: "pk_test", token: "tok_B", previous: "tok_A", authUrl: "https://a" };
+    await expect(revokeSupersededSession({ ...o, fetchImpl: vi.fn(async () => { throw new TypeError("offline"); }) })).resolves.toBeNull();
+    await expect(revokeSupersededSession({ ...o, fetchImpl: vi.fn(async () => json({ error: "nope" }, 500)) })).resolves.toBeNull();
+    await expect(revokeSupersededSession({ ...o, fetchImpl: vi.fn(async () => new Response("not json")) })).resolves.toBeNull();
   });
 });
