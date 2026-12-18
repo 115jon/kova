@@ -6,6 +6,7 @@
 
 import { emailLinkCallbackUrl } from "./auth-result";
 import { browserStorage, createPendingState } from "./auth-state";
+import { resolveAuthUrl } from "./key";
 import { MINT_DEADLINE_MS, deadlineSignal, isCredentialSignInUrl, readMintedSessionToken } from "./session-token";
 import type { KovaAttemptKind, KovaTokenKind, KovaTokenSource } from "./types";
 
@@ -39,6 +40,68 @@ export async function acceptMintedToken(
   if (persist && !(await persist(minted.sessionToken, source))) return false;
   adopt(minted.sessionToken, source);
   return true;
+}
+
+/**
+ * Ends one app session on Kova: POST /:pk/revoke-session, authorized by that
+ * session's own token. Kova deletes only the session the token names, and only
+ * for this app, so a call can never end any other session. Resolves true when
+ * Kova answered 2xx, false when the request failed; it never throws.
+ *
+ * The provider calls this itself for a token it replaces (see
+ * `adoptReplacing`). Call it for a token your app drops on its own, such as one
+ * it held outside the provider.
+ */
+export async function revokeSessionToken(o: {
+  publishableKey: string;
+  token: string;
+  authUrl?: string;
+  fetchImpl?: Fetch;
+}): Promise<boolean> {
+  const authUrl = resolveAuthUrl({ publishableKey: o.publishableKey, ...(o.authUrl ? { authUrl: o.authUrl } : {}) });
+  try {
+    const r = await (o.fetchImpl ?? fetch)(`${authUrl}/api/pub/apps/${o.publishableKey}/revoke-session`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${o.token}` },
+      // Survives the page navigating away right after a switch.
+      keepalive: true,
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The token a provider holds, and whose it is when the provider knows. */
+export type HeldToken = { token: string | null; userId: string | null };
+
+/**
+ * Adopts `next`, then revokes `previous` when it belonged to a different
+ * account: the session another sign-in superseded (account B over A), which
+ * this browser no longer holds and nothing would otherwise end.
+ *
+ * It revokes only when both accounts are known and differ. The same account
+ * getting a new token (a re-mint or re-exchange) keeps its old one, which other
+ * tabs may still use; an unknown account revokes nothing. The revoke presents
+ * only the previous token, after `next` is adopted, so it cannot end the
+ * session just adopted.
+ */
+export function adoptReplacing(
+  previous: HeldToken,
+  next: { token: string; userId?: string | undefined },
+  adopt: () => void,
+  revoke: (token: string) => unknown,
+): void {
+  adopt();
+  if (
+    previous.token
+    && previous.token !== next.token
+    && previous.userId
+    && next.userId
+    && previous.userId !== next.userId
+  ) {
+    void revoke(previous.token);
+  }
 }
 
 /**

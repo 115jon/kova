@@ -241,7 +241,15 @@ export function UserButton({
   const handleSignOut = useCallback(async () => {
     setSigningOut(true);
     setOpen(false);
-    await signOut(afterSignOutUrl ?? providerUrl);
+    try {
+      await signOut(afterSignOutUrl ?? providerUrl);
+    } catch {
+      // A failed sign-out leaves the user signed in; the button is usable again.
+    } finally {
+      // Also when the app's attemptStart refused the sign-out or a newer
+      // attempt took over: signOut returns and the user is still here.
+      setSigningOut(false);
+    }
   }, [signOut, afterSignOutUrl, providerUrl]);
 
   if (!isLoaded) {

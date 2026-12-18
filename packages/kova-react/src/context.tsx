@@ -23,7 +23,7 @@ import {
 import { browserStorage, consumePendingState } from "./auth-state";
 import { createKovaAuthClient, type KovaAuthClient } from "./client";
 import { resolveAuthUrl } from "./key";
-import { acceptMintedToken, credentialSignInFetch, exchangeTransferCode, requestSessionToken } from "./app-token";
+import { acceptMintedToken, adoptReplacing, credentialSignInFetch, exchangeTransferCode, requestSessionToken, revokeSessionToken, type HeldToken } from "./app-token";
 import {
   readAuthSessionPayload,
   readConsentUrl,
@@ -248,9 +248,16 @@ export function KovaAuthProvider({
   const attemptStartRef = useRef(attemptStart);
   attemptStartRef.current = attemptStart;
 
+  // The token this provider holds right now and whose it is, for a mint or
+  // exchange to see which account it replaces. Every change of the held token
+  // goes through setPersistentSessionToken below; only a mint or exchange says
+  // whose a token is, and get-session fills that in for any other token.
+  const heldRef = useRef<HeldToken>({ token: sessionToken, userId: null });
+
   const setPersistentSessionToken = useCallback(
     (token: string | null, info?: KovaTokenSource) => {
       if (!ownsPersistence) writeStoredSessionToken(publishableKey, token);
+      heldRef.current = { token, userId: (token && info?.userId) || null };
       setSessionToken(token);
       onSessionTokenChangeRef.current?.(token, info);
     },
@@ -273,10 +280,19 @@ export function KovaAuthProvider({
   );
 
   // Hands a mint or exchange answer to the app's `persist`, then adopts it.
+  // A new token that replaces a different one (another account signed in
+  // over this one) ends the replaced session on Kova too.
   const acceptMinted = useCallback(
     (data: unknown, kind: KovaTokenKind, signal?: AbortSignal) =>
-      acceptMintedToken(data, kind, signal, persistRef.current, setPersistentSessionToken),
-    [setPersistentSessionToken],
+      acceptMintedToken(data, kind, signal, persistRef.current, (token, source) =>
+        adoptReplacing(
+          heldRef.current,
+          { token, userId: source.userId },
+          () => setPersistentSessionToken(token, source),
+          (previous) =>
+            publishableKey && revokeSessionToken({ publishableKey, token: previous, authUrl: resolvedAuthUrl })),
+      ),
+    [setPersistentSessionToken, publishableKey, resolvedAuthUrl],
   );
 
   // Signed in to Kova, but this app needs the user's consent first
@@ -327,6 +343,17 @@ export function KovaAuthProvider({
 
   // ── Single session subscription — shared across all hooks ────────────────
   const sessionResult = client.useSession();
+
+  // Learn whose the held token is from a get-session answer for that same token.
+  const sessionPayload = readAuthSessionPayload(sessionResult.data);
+  const answeredToken = sessionPayload?.session?.token ?? null;
+  const answeredUserId = sessionPayload?.user?.id ?? null;
+  useEffect(() => {
+    const held = heldRef.current;
+    if (held.token && !held.userId && answeredUserId && answeredToken === held.token) {
+      heldRef.current = { token: held.token, userId: answeredUserId };
+    }
+  }, [answeredToken, answeredUserId]);
 
   useEffect(() => {
     if (

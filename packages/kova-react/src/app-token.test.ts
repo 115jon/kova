@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATTEMPT_REFUSED, acceptMintedToken, credentialSignInFetch, exchangeTransferCode, outboundEmailLinkCallback, requestSessionToken } from "./app-token";
+import { ATTEMPT_REFUSED, acceptMintedToken, adoptReplacing, credentialSignInFetch, exchangeTransferCode, outboundEmailLinkCallback, requestSessionToken, revokeSessionToken } from "./app-token";
 import { MINT_DEADLINE_MS, deadlineSignal, isCredentialSignInUrl, readMintedSessionToken } from "./session-token";
 import type { KovaTokenSource } from "./types";
 
@@ -260,5 +260,58 @@ describe("outboundEmailLinkCallback", () => {
     const startAttempt = vi.fn(async () => undefined);
     expect(await outboundEmailLinkCallback("https://auth.example", undefined, "https://app.example/done", startAttempt, null)).toBe("https://app.example/done");
     expect(startAttempt).not.toHaveBeenCalled();
+  });
+});
+
+describe("revokeSessionToken", () => {
+  it("ends the session by presenting its own token to this app's revoke-session", async () => {
+    const fetchImpl = vi.fn(async () => json({ ok: true }));
+    await expect(revokeSessionToken({ publishableKey: "pk_test", token: "tok_A", authUrl: "https://auth.example/", fetchImpl }))
+      .resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledWith("https://auth.example/api/pub/apps/pk_test/revoke-session", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok_A" },
+      keepalive: true,
+    });
+  });
+
+  it("resolves false instead of throwing when the request fails", async () => {
+    const failing = vi.fn(async () => { throw new TypeError("offline"); });
+    await expect(revokeSessionToken({ publishableKey: "pk_test", token: "t", authUrl: "https://a", fetchImpl: failing })).resolves.toBe(false);
+    const refused = vi.fn(async () => json({ error: "nope" }, 500));
+    await expect(revokeSessionToken({ publishableKey: "pk_test", token: "t", authUrl: "https://a", fetchImpl: refused })).resolves.toBe(false);
+  });
+});
+
+describe("adoptReplacing", () => {
+  const held = (token: string | null, userId: string | null) => ({ token, userId });
+
+  it("adopts the new token first, then revokes exactly the old token of a different account", () => {
+    const steps: string[] = [];
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B", userId: "u_B" }, () => steps.push("adopt"), (token) => steps.push(`revoke ${token}`));
+    expect(steps).toEqual(["adopt", "revoke tok_A"]);
+  });
+
+  it("keeps the old token when the same account gets a new one: other tabs may still use it", () => {
+    const revoke = vi.fn();
+    adoptReplacing(held("tok_A1", "u_A"), { token: "tok_A2", userId: "u_A" }, () => {}, revoke);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("revokes nothing when either account is unknown", () => {
+    const revoke = vi.fn();
+    adoptReplacing(held("tok_A", null), { token: "tok_B", userId: "u_B" }, () => {}, revoke);
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B" }, () => {}, revoke);
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B", userId: undefined }, () => {}, revoke);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("never revokes the token it adopts, or anything when there was no token", () => {
+    const revoke = vi.fn();
+    const adopt = vi.fn();
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_A", userId: "u_B" }, adopt, revoke);
+    adoptReplacing(held(null, null), { token: "tok_B", userId: "u_B" }, adopt, revoke);
+    expect(adopt).toHaveBeenCalledTimes(2);
+    expect(revoke).not.toHaveBeenCalled();
   });
 });
