@@ -48,9 +48,9 @@ export async function acceptMintedToken(
  * for this app, so a call can never end any other session. Resolves true when
  * Kova answered 2xx, false when the request failed; it never throws.
  *
- * The provider calls this itself for a token it replaces (see
- * `adoptReplacing`). Call it for a token your app drops on its own, such as one
- * it held outside the provider.
+ * Call it for a token your app drops on its own, such as one it held outside
+ * the provider. A token a new sign-in replaced goes through
+ * `revokeSupersededSession` instead.
  */
 export async function revokeSessionToken(o: {
   publishableKey: string;
@@ -72,35 +72,42 @@ export async function revokeSessionToken(o: {
   }
 }
 
-/** The token a provider holds, and whose it is when the provider knows. */
-export type HeldToken = { token: string | null; userId: string | null };
+/** What Kova did with a superseded token; see `revokeSupersededSession`. */
+export type SupersededResult = "revoked" | "same_user" | "same_token" | "not_found";
 
 /**
- * Adopts `next`, then revokes `previous` when it belonged to a different
- * account: the session another sign-in superseded (account B over A), which
- * this browser no longer holds and nothing would otherwise end.
+ * Asks Kova to end `previous`, the app session a new sign-in replaced: POST
+ * /:pk/revoke-superseded, authorized by the new `token`. Kova decides from its
+ * own records, so the browser need not know whose `previous` was. It revokes
+ * `previous` only when it is a live session of this app held by a different
+ * user; the same user signing in again keeps it (other tabs may still use it),
+ * and an unknown, expired or other app's token is ignored. Resolves to what
+ * Kova did, or null when the request failed; it never throws.
  *
- * It revokes only when both accounts are known and differ. The same account
- * getting a new token (a re-mint or re-exchange) keeps its old one, which other
- * tabs may still use; an unknown account revokes nothing. The revoke presents
- * only the previous token, after `next` is adopted, so it cannot end the
- * session just adopted.
+ * The provider calls this itself when a mint or exchange replaces its token.
  */
-export function adoptReplacing(
-  previous: HeldToken,
-  next: { token: string; userId?: string | undefined },
-  adopt: () => void,
-  revoke: (token: string) => unknown,
-): void {
-  adopt();
-  if (
-    previous.token
-    && previous.token !== next.token
-    && previous.userId
-    && next.userId
-    && previous.userId !== next.userId
-  ) {
-    void revoke(previous.token);
+export async function revokeSupersededSession(o: {
+  publishableKey: string;
+  token: string;
+  previous: string;
+  authUrl?: string;
+  fetchImpl?: Fetch;
+}): Promise<SupersededResult | null> {
+  if (!o.previous || o.previous === o.token) return "same_token";
+  const authUrl = resolveAuthUrl({ publishableKey: o.publishableKey, ...(o.authUrl ? { authUrl: o.authUrl } : {}) });
+  try {
+    const r = await (o.fetchImpl ?? fetch)(`${authUrl}/api/pub/apps/${o.publishableKey}/revoke-superseded`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ previous: o.previous }),
+      // Survives the page navigating away right after a switch.
+      keepalive: true,
+    });
+    if (!r.ok) return null;
+    const body = (await r.json().catch(() => null)) as { result?: unknown } | null;
+    return typeof body?.result === "string" ? body.result as SupersededResult : null;
+  } catch {
+    return null;
   }
 }
 
