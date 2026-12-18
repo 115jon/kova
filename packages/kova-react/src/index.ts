@@ -71,6 +71,8 @@ export type { UseRateLimitReturn } from "./hooks/use-rate-limit";
 export { appearanceLoadErrorMessage, useKovaAuth } from "./context";
 export { authErrorMessage } from "./auth-result";
 export { createHostedSignInUrl, createPasswordResetUrl } from "./auth-state";
+// Ends one app session by its own token (the provider does this for a token it replaces).
+export { revokeSessionToken } from "./app-token";
 export type { KovaAuthContextValue, ServerAppearance } from "./context";
 
 // ── Client factory ────────────────────────────────────────────────────────────

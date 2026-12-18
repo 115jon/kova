@@ -164,6 +164,12 @@ form counts as consent. Apps the platform runs itself (first-party) skip it.
 to Kova and to other apps. It then goes to `afterSignOutUrl`; `signOut(false)`
 stays on the page.
 
+When someone signs in with another account over the current one, the provider
+ends the replaced account's app session on Kova once the new token is in place.
+It never ends the new session: the revoke presents only the old token, and is
+skipped when Kova hands back the same one. An app that drops a token on its own
+can end it with `revokeSessionToken({ publishableKey, token })`.
+
 ```tsx
 import { useUser } from "@115jon/kova-react";
 

@@ -6,6 +6,7 @@
 
 import { emailLinkCallbackUrl } from "./auth-result";
 import { browserStorage, createPendingState } from "./auth-state";
+import { resolveAuthUrl } from "./key";
 import { MINT_DEADLINE_MS, deadlineSignal, isCredentialSignInUrl, readMintedSessionToken } from "./session-token";
 import type { KovaAttemptKind, KovaTokenKind, KovaTokenSource } from "./types";
 
@@ -39,6 +40,54 @@ export async function acceptMintedToken(
   if (persist && !(await persist(minted.sessionToken, source))) return false;
   adopt(minted.sessionToken, source);
   return true;
+}
+
+/**
+ * Ends one app session on Kova: POST /:pk/revoke-session, authorized by that
+ * session's own token. Kova deletes only the session the token names, and only
+ * for this app, so a call can never end any other session. Resolves true when
+ * Kova answered 2xx, false when the request failed; it never throws.
+ *
+ * The provider calls this itself for a token it replaces (see
+ * `adoptReplacing`). Call it for a token your app drops on its own, such as one
+ * it held outside the provider.
+ */
+export async function revokeSessionToken(o: {
+  publishableKey: string;
+  token: string;
+  authUrl?: string;
+  fetchImpl?: Fetch;
+}): Promise<boolean> {
+  const authUrl = resolveAuthUrl({ publishableKey: o.publishableKey, ...(o.authUrl ? { authUrl: o.authUrl } : {}) });
+  try {
+    const r = await (o.fetchImpl ?? fetch)(`${authUrl}/api/pub/apps/${o.publishableKey}/revoke-session`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${o.token}` },
+      // Survives the page navigating away right after a switch.
+      keepalive: true,
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Adopts `next`, then revokes `previous` when the new token replaces a
+ * different one: the session another sign-in superseded (account B over A),
+ * which this browser no longer holds and nothing would otherwise end. The
+ * revoke presents only `previous`, after `next` is adopted, and is skipped when
+ * both are the same token (Kova handed back the session this browser already
+ * had), so it cannot end the session just adopted.
+ */
+export function adoptReplacing(
+  previous: string | null,
+  next: string,
+  adopt: () => void,
+  revoke: (token: string) => unknown,
+): void {
+  adopt();
+  if (previous && previous !== next) void revoke(previous);
 }
 
 /**

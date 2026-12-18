@@ -23,7 +23,7 @@ import {
 import { browserStorage, consumePendingState } from "./auth-state";
 import { createKovaAuthClient, type KovaAuthClient } from "./client";
 import { resolveAuthUrl } from "./key";
-import { acceptMintedToken, credentialSignInFetch, exchangeTransferCode, requestSessionToken } from "./app-token";
+import { acceptMintedToken, adoptReplacing, credentialSignInFetch, exchangeTransferCode, requestSessionToken, revokeSessionToken } from "./app-token";
 import {
   readAuthSessionPayload,
   readConsentUrl,
@@ -248,9 +248,14 @@ export function KovaAuthProvider({
   const attemptStartRef = useRef(attemptStart);
   attemptStartRef.current = attemptStart;
 
+  // The token this provider holds right now, for a mint or exchange to see
+  // which token it replaces.
+  const sessionTokenRef = useRef(sessionToken);
+
   const setPersistentSessionToken = useCallback(
     (token: string | null, info?: KovaTokenSource) => {
       if (!ownsPersistence) writeStoredSessionToken(publishableKey, token);
+      sessionTokenRef.current = token;
       setSessionToken(token);
       onSessionTokenChangeRef.current?.(token, info);
     },
@@ -273,10 +278,19 @@ export function KovaAuthProvider({
   );
 
   // Hands a mint or exchange answer to the app's `persist`, then adopts it.
+  // A new token that replaces a different one (another account signed in
+  // over this one) ends the replaced session on Kova too.
   const acceptMinted = useCallback(
     (data: unknown, kind: KovaTokenKind, signal?: AbortSignal) =>
-      acceptMintedToken(data, kind, signal, persistRef.current, setPersistentSessionToken),
-    [setPersistentSessionToken],
+      acceptMintedToken(data, kind, signal, persistRef.current, (token, source) =>
+        adoptReplacing(
+          sessionTokenRef.current,
+          token,
+          () => setPersistentSessionToken(token, source),
+          (previous) =>
+            publishableKey && revokeSessionToken({ publishableKey, token: previous, authUrl: resolvedAuthUrl })),
+      ),
+    [setPersistentSessionToken, publishableKey, resolvedAuthUrl],
   );
 
   // Signed in to Kova, but this app needs the user's consent first
