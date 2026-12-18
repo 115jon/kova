@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/115jon/kova/compare/kova-react-v1.7.0...kova-react-v1.8.0) (2026-12-18)
+
+
+### Features
+
+* **kova-react:** ✨ let kova decide which replaced session to revoke ([5c561e2](https://github.com/115jon/kova/commit/5c561e20cb1ff1fdb3a89a76008dfc05f15e994e))
+
 ## [1.7.0](https://github.com/115jon/kova/compare/kova-react-v1.6.0...kova-react-v1.7.0) (2026-12-18)
 
 
