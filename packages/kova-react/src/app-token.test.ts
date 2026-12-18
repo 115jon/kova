@@ -284,17 +284,33 @@ describe("revokeSessionToken", () => {
 });
 
 describe("adoptReplacing", () => {
-  it("adopts the new token first, then revokes the different token it replaced", () => {
+  const held = (token: string | null, userId: string | null) => ({ token, userId });
+
+  it("adopts the new token first, then revokes exactly the old token of a different account", () => {
     const steps: string[] = [];
-    adoptReplacing("tok_A", "tok_B", () => steps.push("adopt"), (token) => steps.push(`revoke ${token}`));
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B", userId: "u_B" }, () => steps.push("adopt"), (token) => steps.push(`revoke ${token}`));
     expect(steps).toEqual(["adopt", "revoke tok_A"]);
+  });
+
+  it("keeps the old token when the same account gets a new one: other tabs may still use it", () => {
+    const revoke = vi.fn();
+    adoptReplacing(held("tok_A1", "u_A"), { token: "tok_A2", userId: "u_A" }, () => {}, revoke);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("revokes nothing when either account is unknown", () => {
+    const revoke = vi.fn();
+    adoptReplacing(held("tok_A", null), { token: "tok_B", userId: "u_B" }, () => {}, revoke);
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B" }, () => {}, revoke);
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_B", userId: undefined }, () => {}, revoke);
+    expect(revoke).not.toHaveBeenCalled();
   });
 
   it("never revokes the token it adopts, or anything when there was no token", () => {
     const revoke = vi.fn();
     const adopt = vi.fn();
-    adoptReplacing("tok_A", "tok_A", adopt, revoke);
-    adoptReplacing(null, "tok_B", adopt, revoke);
+    adoptReplacing(held("tok_A", "u_A"), { token: "tok_A", userId: "u_B" }, adopt, revoke);
+    adoptReplacing(held(null, null), { token: "tok_B", userId: "u_B" }, adopt, revoke);
     expect(adopt).toHaveBeenCalledTimes(2);
     expect(revoke).not.toHaveBeenCalled();
   });

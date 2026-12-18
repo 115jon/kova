@@ -72,22 +72,36 @@ export async function revokeSessionToken(o: {
   }
 }
 
+/** The token a provider holds, and whose it is when the provider knows. */
+export type HeldToken = { token: string | null; userId: string | null };
+
 /**
- * Adopts `next`, then revokes `previous` when the new token replaces a
- * different one: the session another sign-in superseded (account B over A),
- * which this browser no longer holds and nothing would otherwise end. The
- * revoke presents only `previous`, after `next` is adopted, and is skipped when
- * both are the same token (Kova handed back the session this browser already
- * had), so it cannot end the session just adopted.
+ * Adopts `next`, then revokes `previous` when it belonged to a different
+ * account: the session another sign-in superseded (account B over A), which
+ * this browser no longer holds and nothing would otherwise end.
+ *
+ * It revokes only when both accounts are known and differ. The same account
+ * getting a new token (a re-mint or re-exchange) keeps its old one, which other
+ * tabs may still use; an unknown account revokes nothing. The revoke presents
+ * only the previous token, after `next` is adopted, so it cannot end the
+ * session just adopted.
  */
 export function adoptReplacing(
-  previous: string | null,
-  next: string,
+  previous: HeldToken,
+  next: { token: string; userId?: string | undefined },
   adopt: () => void,
   revoke: (token: string) => unknown,
 ): void {
   adopt();
-  if (previous && previous !== next) void revoke(previous);
+  if (
+    previous.token
+    && previous.token !== next.token
+    && previous.userId
+    && next.userId
+    && previous.userId !== next.userId
+  ) {
+    void revoke(previous.token);
+  }
 }
 
 /**
