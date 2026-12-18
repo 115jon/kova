@@ -43,7 +43,7 @@ import { APP_JWT_TTL_SECONDS, appJwtClaims } from "../../lib/app-jwt";
 import { rejectDisallowedOrigin } from "../../lib/app-origin";
 import { describeClient, geoFromCf, requestMeta } from "../../lib/audit-context";
 import { consentPageUrl, hasAppConsent } from "../../lib/app-consent";
-import { parentRevoked, resolveAppScopedSession, sessionExpiryMs, sessionMayActForApp, slideSessionExpiry, slidingRefreshValues } from "../../lib/app-session";
+import { parentRevoked, resolveAppScopedSession, sessionExpiresAtMs, sessionExpiryMs, sessionMayActForApp, slideSessionExpiry, slidingRefreshValues } from "../../lib/app-session";
 import { inBackground } from "../../lib/background";
 import { endSessions } from "../../lib/session-events";
 import { noteSlidSession, readAppBearerSession } from "../../lib/session-read";
@@ -533,12 +533,57 @@ pubAppsRouter.post("/:pk/revoke-session", async (c) => {
   return Response.json({ ok: true });
 });
 
+// ── POST /:pk/revoke-superseded — end the session a new sign-in replaced ──────
+//
+// The SDK calls this after it adopts a new app token. The new token is the
+// Bearer, the token it replaced is `previous`. Only the server knows whose the
+// old token was, so it decides: `previous` is revoked only when it is a live
+// session of this app that belongs to a different user. A re-sign-in as the
+// same user keeps it; an unknown, expired or other app's token is ignored, so a
+// caller learns nothing it did not already hold.
+type SupersededResult = "revoked" | "same_user" | "same_token" | "not_found";
+
+pubAppsRouter.post("/:pk/revoke-superseded", async (c) => {
+  const app = await getApplicationByPublishableKey(c.env.DB, c.req.param("pk")).catch(() => null);
+  if (!app) return Response.json({ error: "Application not found" }, { status: 404 });
+  if (app.suspended_at) return Response.json({ error: "Application suspended" }, { status: 403 });
+
+  const bearer = c.req.header("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const current = bearer ? await readAppBearerSession(c.env.DB, bearer, app.id, { bypassCache: true }) : null;
+  if (!current) {
+    return Response.json(
+      { error: "invalid_token", message: "Send this app's new session token as Authorization: Bearer." },
+      { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"', "Cache-Control": "no-store" } },
+    );
+  }
+
+  const previous = jsonObject(await c.req.json().catch(() => null))?.["previous"];
+  if (typeof previous !== "string" || !previous) {
+    return Response.json({ error: "invalid_request", message: "Send { previous: <old session token> }." }, { status: 400 });
+  }
+
+  const result = await (async (): Promise<SupersededResult> => {
+    if (previous === bearer) return "same_token";
+    const row = await c.env.DB
+      .prepare(`SELECT userId FROM session WHERE token = ? AND app_id = ? AND ${sessionExpiresAtMs()} > ? LIMIT 1`)
+      .bind(previous, app.id, Date.now())
+      .first<{ userId: string }>()
+      .catch(() => null);
+    if (!row) return "not_found";
+    if (row.userId === current.body.session["userId"]) return "same_user";
+    await revokeAppSession(c.env.DB, app.id, previous, c.req.raw, "superseded");
+    return "revoked";
+  })();
+
+  return Response.json({ ok: true, result }, { headers: { "Cache-Control": "no-store" } });
+});
+
 /**
  * Deletes the app's session for `token` and records `app.signOut`. Raw SQL
  * bypasses Better Auth's session hooks, so the event is written here, only when
  * a row was actually deleted. The audit write never fails the sign-out.
  */
-async function revokeAppSession(db: D1Database, appId: string, token: string, request: Request): Promise<void> {
+async function revokeAppSession(db: D1Database, appId: string, token: string, request: Request, via = "revoke_session"): Promise<void> {
   const [row] = await endSessions(db, { token, appId }, "signed_out").catch(() => []);
   if (!row) return;
 
@@ -562,7 +607,7 @@ async function revokeAppSession(db: D1Database, appId: string, token: string, re
       userAgent,
       country: geo.country ?? null,
       city: geo.city ?? null,
-      metadata: { via: "revoke_session", client: describeClient(userAgent) },
+      metadata: { via, client: describeClient(userAgent) },
     });
   } catch {
     // Audit is best-effort; the session is already revoked.
