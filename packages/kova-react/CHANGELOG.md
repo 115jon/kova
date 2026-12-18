@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.0](https://github.com/115jon/kova/compare/kova-react-v1.6.0...kova-react-v1.7.0) (2026-12-18)
+
+
+### Features
+
+* **sdk:** ✨ end the replaced account's session on account switch ([c266394](https://github.com/115jon/kova/commit/c266394c1decf551b4149c59f1b017eb36118ef8))
+
+
+### Bug Fixes
+
+* **sdk:** 🐛 clear the user button's busy state when sign-out fails ([2222206](https://github.com/115jon/kova/commit/2222206c9c6ab12a6cea7385567459d9ad2cb80d))
+* **sdk:** 🐛 revoke a replaced token only when the account changes ([ed98370](https://github.com/115jon/kova/commit/ed98370559c58cd2f877e19e6eb4bd81ec97ebaa))
+
 ## [1.6.0](https://github.com/115jon/kova/compare/kova-react-v1.5.0...kova-react-v1.6.0) (2026-12-17)
 
 
